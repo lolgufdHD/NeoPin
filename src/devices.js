@@ -1,8 +1,6 @@
-import { getUser, inferDeviceType, isHidden, linkedDevices, listUsers, publicUser } from "./accounts.js";
+import { getUser, inferDeviceType, isCrew, linkedDevices, listUsers, publicUser } from "./accounts.js";
 import { forgetBattery, lastBattery, lastPosition, recordBattery } from "./history.js";
-import { sharedGroupIds, visibleUserIds } from "./groups.js";
 import { config } from "./config.js";
-import { elevationEnabled, groundAt } from "./elevation.js";
 
 // In-memory device registry. A device belongs to one account and is known by that
 // account and its name, so two people may both own an "iPhone". A record outlives
@@ -38,7 +36,7 @@ export function statusOf(device, now = Date.now()) {
 }
 
 // Registers a socket for a device and returns the socket it replaces, if any.
-// intervalMs is how often the app means to report, from its update preset.
+// intervalMs is how often the app means to report.
 export function attachSocket(userId, deviceId, socket, deviceType, intervalMs) {
   const key = keyOf(userId, deviceId);
   let device = devices.get(key);
@@ -63,18 +61,23 @@ export function detachSocket(userId, deviceId, socket) {
   return true;
 }
 
-// A position as the clients get it: with the ground there in metres (rounded), null while its
-// elevation tile is still on the way (the devices go out again once it came) or ELEVATION is off.
-export function placed(position, ground = null) {
+// A position as the clients get it. accuracy (m) is how exact the GPS said it is, null unknown.
+export function placed(position) {
   if (!position) return null;
-  const height = !elevationEnabled() ? null : (ground ?? groundAt(position.latitude, position.longitude, { live: true }));
-  return { latitude: position.latitude, longitude: position.longitude, altitude: height === null ? null : Math.round(height) };
+  return { latitude: position.latitude, longitude: position.longitude, accuracy: position.accuracy ?? null };
 }
 
-export function updatePosition(userId, deviceId, latitude, longitude) {
-  const device = devices.get(keyOf(userId, deviceId));
-  if (!device) return null;
-  device.position = { latitude, longitude };
+// A live position. A device the server has not heard of over its socket (a push wake-up that
+// reported through a short visit) is created on the way, so its position still counts.
+export function updatePosition(userId, deviceId, latitude, longitude, accuracy = null, at = Date.now()) {
+  const key = keyOf(userId, deviceId);
+  let device = devices.get(key);
+  if (!device) {
+    device = { id: deviceId, userId, socket: null, position: null, lastPing: null, status: "offline", deviceType: null };
+    devices.set(key, device);
+  }
+  device.position = { latitude, longitude, accuracy };
+  device.positionAt = at;
   device.lastPing = new Date().toISOString();
   return device;
 }
@@ -100,26 +103,22 @@ export function updateBattery(userId, deviceId, level, charging) {
   return device;
 }
 
-// Everyone signed in sees every device. The picture and the name belong to the
-// account that owns the device, so all devices of one person look alike.
-// The list is built from the linked devices in the database, so it survives a server
-// restart: a device that has not connected yet shows as offline with its last stored
-// position. A device whose login was revoked is gone unless it is still connected.
+// The crew sees every device, a hunter or hunted person only their own. The picture, the name
+// and the role belong to the account that owns the device, so all devices of one person look
+// alike. The list is built from the linked devices in the database, so it survives a server
+// restart: a device that has not connected yet shows as offline with its last stored position.
 export function serializeDevices(viewer) {
   const rows = new Map();
-  // A viewer only gets the devices of people they share a group with (the admin gets all).
-  const visible = viewer ? visibleUserIds(viewer) : null;
-  const groupIds = new Map();
-  const groupsOf = (userId) => {
-    if (!viewer) return [];
-    if (!groupIds.has(userId)) groupIds.set(userId, sharedGroupIds(viewer.id, userId));
-    return groupIds.get(userId);
-  };
+  const seesAll = !viewer || isCrew(viewer);
+  const ownerOf = (owner) => ({
+    username: owner.username,
+    displayName: owner.displayName,
+    role: owner.role,
+    caughtAt: owner.caughtAt,
+  });
 
   for (const user of listUsers()) {
-    if (visible && !visible.has(user.id)) continue;
-    // Someone who hides is gone from the map of everyone else, the admin included.
-    if (viewer && user.id !== viewer.id && isHidden(user)) continue;
+    if (!seesAll && user.id !== viewer.id) continue;
     const owner = publicUser(user);
     for (const link of linkedDevices(user.id)) {
       const live = devices.get(keyOf(user.id, link.deviceId));
@@ -127,40 +126,51 @@ export function serializeDevices(viewer) {
       rows.set(keyOf(user.id, link.deviceId), {
         deviceId: link.deviceId,
         userId: user.id,
-        owner: { username: owner.username, displayName: owner.displayName },
-        position: live?.position ? placed(live.position) : stored ? placed({ latitude: stored.lat, longitude: stored.lon }, stored.ground) : null,
+        owner: ownerOf(owner),
+        position: live?.position ? placed(live.position) : stored ? placed({ latitude: stored.lat, longitude: stored.lon }) : null,
         lastPing: live?.lastPing ?? (stored ? new Date(stored.ts).toISOString() : null),
         status: statusOf(live),
         // The last reading stays with an offline device, the clients show it as old.
         battery: live?.battery ?? lastBattery(user.id, link.deviceId),
         avatarUrl: owner.avatarUrl,
         deviceType: live?.deviceType ?? link.deviceType ?? "phone",
-        // Picked by the owner to stand for them. The clients still prefer an online device.
+        // Picked to stand for the person. The clients still prefer an online device.
         primary: owner.primaryDeviceId === link.deviceId,
-        groupIds: groupsOf(user.id),
       });
     }
   }
 
   // Connected devices without a stored login (should not happen, but never hide a live one).
   for (const d of allDevices()) {
-    if (d.status !== "online" || rows.has(keyOf(d.userId, d.id)) || (visible && !visible.has(d.userId))) continue;
+    if (d.status !== "online" || rows.has(keyOf(d.userId, d.id)) || (!seesAll && d.userId !== viewer.id)) continue;
     const owner = publicUser(getUser(d.userId));
+    if (!owner) continue;
     rows.set(keyOf(d.userId, d.id), {
       deviceId: d.id,
       userId: d.userId,
-      owner: { username: owner?.username ?? "", displayName: owner?.displayName ?? "" },
+      owner: ownerOf(owner),
       position: placed(d.position),
       lastPing: d.lastPing,
       status: statusOf(d),
       battery: d.battery ?? null,
-      avatarUrl: owner?.avatarUrl ?? null,
+      avatarUrl: owner.avatarUrl,
       deviceType: d.deviceType ?? inferDeviceType(d.id),
-      primary: owner?.primaryDeviceId === d.id,
-      groupIds: groupsOf(d.userId),
+      primary: owner.primaryDeviceId === d.id,
     });
   }
   return [...rows.values()];
+}
+
+// Where a person is right now, as far as the server knows: the freshest live position among
+// their devices, the one they picked first when two are equally fresh. Null without any.
+export function livePositionOf(userId) {
+  const primary = getUser(userId)?.primary_device_id ?? null;
+  let best = null;
+  for (const d of allDevices(userId)) {
+    if (!d.position || !d.positionAt) continue;
+    if (!best || d.positionAt > best.positionAt || (d.positionAt === best.positionAt && d.id === primary)) best = d;
+  }
+  return best ? { ...best.position, at: best.positionAt, deviceId: best.id } : null;
 }
 
 export function timeAgo(timestamp) {

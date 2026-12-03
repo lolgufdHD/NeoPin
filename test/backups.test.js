@@ -55,10 +55,10 @@ function otherDatabase(username) {
   return fs.readFileSync(file);
 }
 
-test("the admin downloads a consistent copy without the timetables", async () => {
+test("the admin downloads a consistent copy with the event log", async () => {
   const admin = await s.account("boss");
   const other = await s.account("luis");
-  getDb().prepare("INSERT INTO transit_regions (cell, seen_at) VALUES ('1:1', 1)").run();
+  getDb().prepare("INSERT INTO events (ts, type, text) VALUES (1, 'message', 'Los')").run();
 
   assert.equal((await get("/api/admin/backup")).status, 401);
   assert.equal((await get("/api/admin/backup", other.cookie)).status, 403);
@@ -77,7 +77,7 @@ test("the admin downloads a consistent copy without the timetables", async () =>
   fs.writeFileSync(file, bytes);
   const copy = new DatabaseSync(file);
   assert.deepEqual(copy.prepare("SELECT username FROM users ORDER BY id").all().map((r) => r.username), ["boss", "luis"]);
-  assert.equal(copy.prepare("SELECT COUNT(*) AS n FROM transit_regions").get().n, 0);
+  assert.equal(copy.prepare("SELECT text FROM events").get().text, "Los");
   copy.close();
   // Nothing of the download stays behind in the temporary folder.
   await new Promise((resolve) => setTimeout(resolve, 50));
@@ -154,7 +154,7 @@ test("a restore is checked, staged and only swapped in on the next start", async
 
   const res = await upload(good, admin.cookie);
   assert.equal(res.status, 202);
-  assert.deepEqual(await res.json(), { message: "Restart the server to finish." });
+  assert.deepEqual(await res.json(), { message: "Server neu starten, um es abzuschließen." });
   assert.equal(restorePending(), true);
   // The running server keeps its database until then.
   assert.equal(getDb().prepare("SELECT COUNT(*) AS n FROM users").get().n, 2);

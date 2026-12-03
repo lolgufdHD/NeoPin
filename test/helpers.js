@@ -2,32 +2,16 @@ import assert from "node:assert/strict";
 import { config } from "../src/config.js";
 import { createApp } from "../src/app.js";
 import { createUser } from "../src/accounts.js";
-import { acceptInvite, createGroup, invite } from "../src/groups.js";
-import { initDb, closeDb, getDb } from "../src/db.js";
+import { initDb, closeDb } from "../src/db.js";
 import { resetDevices } from "../src/devices.js";
 import { resetHistoryState } from "../src/history.js";
-import { resetPlaceLookups } from "../src/places.js";
-import { resetTransitMatches } from "../src/transitMatch.js";
-import { resetPaths } from "../src/paths.js";
-import { resetRoadTiles } from "../src/roads/fetch.js";
 
 config.locationWaitMs = 100;
-// The real Firebase key in a local .env must not leak into tests, test/push.test.js brings its own.
+// The real Firebase key in a local .env must not leak into tests, test/fakeFcm.js brings its own.
 config.fcmServiceAccountFile = null;
 config.fcmServiceAccountJson = null;
-// Tests never ask the real Overpass, test/places.test.js brings its own.
-config.placeLookupUrl = null;
-config.placeFallbackUrl = null;
-// Nor the real OSRM or road tiles, test/paths.test.js and test/roads.test.js bring their own.
-config.roadMatch = "off";
-config.roadMatchUrl = null;
-config.roadDataUrl = null;
-config.roadsSource = "openfreemap";
-// Nor the real elevation tiles, test/elevation.test.js brings its own.
-config.elevationUrl = null;
 // Tests log in a lot, and scrypt makes every login slow enough to count.
 config.loginRateLimit.max = 30;
-config.passkeyRateLimit.max = 60;
 
 export const PASSWORD = "correct-horse";
 
@@ -36,10 +20,6 @@ export async function startServer() {
   initDb(":memory:");
   resetDevices();
   resetHistoryState();
-  resetPlaceLookups();
-  resetPaths({ spacing: 0 });
-  resetRoadTiles({ spacing: 0 });
-  resetTransitMatches();
   const server = createApp({ gracefulShutdown: false });
   const http = await server.app.listen(0, "127.0.0.1");
   const { port } = http.address();
@@ -86,13 +66,14 @@ export async function startServer() {
         body: JSON.stringify(body),
       }),
 
-    // Creates an account and returns what the app and the dashboard need to act as it.
-    async account(username = "luis") {
-      const user = createUser({ username, password: PASSWORD });
+    // Creates an account with a phone and returns what the app needs to act as it, and for the
+    // crew also the dashboard's cookie. role: "crew", "hunter" or "hunted".
+    async account(username = "luis", role = "crew") {
+      const user = createUser({ username, password: PASSWORD, role });
       const login = await ctx.post("/api/auth/login", { username, password: PASSWORD, deviceId: "phone" });
       assert.equal(login.status, 200);
       const { token } = await login.json();
-      return { user, token, cookie: await ctx.cookieFor(username) };
+      return { user, token, cookie: role === "crew" || user.is_admin === 1 ? await ctx.cookieFor(username) : null };
     },
 
     async cookieFor(username, password = PASSWORD) {
@@ -125,17 +106,3 @@ export const deviceHeaders = (deviceId, token) => ({
   authorization: `Bearer ${encodeURIComponent(token)}`,
 });
 
-// Puts the accounts into one new group, the first one owns it.
-export function shareGroup(name, ...users) {
-  const [owner, ...others] = users;
-  const group = createGroup(owner.id, name);
-  for (const user of others) acceptInvite(invite(group.id, owner.id, user.username) && invitesOf(group.id, user.id));
-  return group;
-}
-
-function invitesOf(groupId, userId) {
-  // The invite row id, found the same way the API does.
-  return Number(
-    getDb().prepare("SELECT id FROM group_invites WHERE group_id = ? AND user_id = ?").get(groupId, userId).id
-  );
-}

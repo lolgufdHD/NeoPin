@@ -1,4 +1,5 @@
-const STALE_AFTER_MS = 10 * 60 * 1000;
+// On a shoot two minutes without a fix already matter: the pin turns yellow.
+const STALE_AFTER_MS = 2 * 60 * 1000;
 // From this zoom on every pin shows its name without being touched.
 const LABEL_ZOOM = 14;
 // OpenFreeMap serves vector tiles without an API key. One style per theme.
@@ -6,8 +7,13 @@ const MAP_STYLES = {
   light: "https://tiles.openfreemap.org/styles/positron",
   dark: "https://tiles.openfreemap.org/styles/dark",
 };
-const STATE_LABELS = { online: "Online", stale: "No recent position", offline: "Offline" };
+const STATE_LABELS = { online: "Online", stale: "Keine aktuelle Position", offline: "Offline" };
 const STATE_ORDER = { online: 0, stale: 1, offline: 2 };
+// Jäger, Gejagte, Crew: the role colours the pin, sorts the list and filters it.
+const ROLE_LABELS = { hunter: "Jäger", hunted: "Gejagt", crew: "Crew" };
+const ROLE_ORDER = { hunted: 0, hunter: 1, crew: 2 };
+const roleOf = (device) => device.owner?.role ?? "crew";
+const isCaught = (device) => roleOf(device) === "hunted" && device.owner?.caughtAt != null;
 
 const statusEl = document.getElementById("status");
 const summaryEl = document.getElementById("summary");
@@ -23,11 +29,18 @@ const mapEl = document.getElementById("map");
 const phone = window.matchMedia("(max-width: 767px)");
 
 const markers = new Map();
-// Everything the server sends, and the part that passes the group filter.
+// Everything the server sends, and the part that passes the role filter.
 let allDevices = [];
 let devices = [];
-// A group id, or null for everybody.
-let groupFilter = null;
+// "hunter", "hunted", "crew", or null for everybody.
+let roleFilter = (() => {
+  try {
+    const saved = localStorage.getItem("neopin.role");
+    return ["hunter", "hunted", "crew"].includes(saved) ? saved : null;
+  } catch {
+    return null;
+  }
+})();
 let selectedId = null;
 let socket = null;
 let reconnectTimer = null;
@@ -70,11 +83,11 @@ function batteryHtml(device) {
   const level = Math.max(0, Math.min(100, Math.round(battery.level)));
   if (device.status !== "online") {
     const when = battery.updatedAt ? clockTime(battery.updatedAt) : "";
-    const label = `Battery ${level} % when last heard from${when ? `, ${when}` : ""}`;
+    const label = `Akku ${level} % beim letzten Kontakt${when ? `, ${when}` : ""}`;
     return `<span class="battery battery--stale" role="img" aria-label="${esc(label)}" title="${esc(label)}"><span class="battery__cell"><span class="battery__fill" style="width:${level}%"></span></span>${level} %${when ? `<span class="battery__when">${esc(when)}</span>` : ""}</span>`;
   }
   const state = battery.charging ? "charging" : level <= 20 ? "low" : "ok";
-  const label = `Battery ${level} %${battery.charging ? ", charging" : ""}`;
+  const label = `Akku ${level} %${battery.charging ? ", lädt" : ""}`;
   const bolt = battery.charging ? '<svg class="icon battery__bolt" aria-hidden="true"><use href="#i-bolt" /></svg>' : "";
   return `<span class="battery battery--${state}" role="img" aria-label="${label}" title="${label}"><span class="battery__cell"><span class="battery__fill" style="width:${level}%"></span></span>${level} %${bolt}</span>`;
 }
@@ -83,15 +96,17 @@ function esc(text) {
   return String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
 
+// On a shoot seconds count: "vor 12 s" up to a minute.
 function timeAgo(timestamp) {
-  if (!timestamp) return "no position yet";
+  if (!timestamp) return "noch keine Position";
   const seconds = Math.max(0, Math.floor((Date.now() - new Date(timestamp)) / 1000));
-  if (seconds < 45) return "just now";
+  if (seconds < 5) return "gerade eben";
+  if (seconds < 60) return `vor ${seconds} s`;
   const minutes = Math.max(1, Math.round(seconds / 60));
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 60) return `vor ${minutes} min`;
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
-  return `${Math.floor(hours / 24)} d ago`;
+  if (hours < 24) return `vor ${hours} h`;
+  return `vor ${Math.floor(hours / 24)} T`;
 }
 
 function freshness(device) {
@@ -125,8 +140,8 @@ function avatarHtml(device, size = "", { label = device.deviceId, colour = keyOf
 
 function metaText(device) {
   const state = freshness(device);
-  if (state === "offline") return device.lastPing ? `Offline · seen ${timeAgo(device.lastPing)}` : "Offline";
-  return device.lastPing ? timeAgo(device.lastPing) : "Online · no position yet";
+  if (state === "offline") return device.lastPing ? `Offline · zuletzt ${timeAgo(device.lastPing)}` : "Offline";
+  return device.lastPing ? timeAgo(device.lastPing) : "Online · noch keine Position";
 }
 
 // The panel's subtitle doubles as the connection state: device count while
@@ -140,11 +155,11 @@ function updateSummary() {
   const state = statusEl.dataset.state;
   const online = devices.filter((d) => d.status === "online").length;
   const people = new Set(devices.map((d) => d.userId)).size;
-  // "2 people · 3 of 4 devices online", the same line the app shows.
-  const count = `${people} ${people === 1 ? "person" : "people"} · ${online} of ${devices.length} ${devices.length === 1 ? "device" : "devices"} online`;
-  if (state === "connecting") summaryEl.textContent = "Connecting…";
-  else if (state === "offline") summaryEl.textContent = "Reconnecting…";
-  else summaryEl.textContent = devices.length === 0 ? "Connected · nobody yet" : count;
+  // "5 Personen · 4 von 6 Geräten online"
+  const count = `${people} ${people === 1 ? "Person" : "Personen"} · ${online} von ${devices.length} ${devices.length === 1 ? "Gerät" : "Geräten"} online`;
+  if (state === "connecting") summaryEl.textContent = "Verbinde…";
+  else if (state === "offline") summaryEl.textContent = "Verbindung verloren, verbinde neu…";
+  else summaryEl.textContent = devices.length === 0 ? "Verbunden · noch niemand" : count;
 }
 
 function toast(text) {
@@ -223,7 +238,7 @@ class FitControl {
     this.container = document.createElement("div");
     this.container.className = "maplibregl-ctrl maplibregl-ctrl-group";
     this.container.innerHTML =
-      '<button type="button" class="fit-button" aria-label="Show all devices" title="Show all devices"><svg class="icon"><use href="#i-fit" /></svg></button>';
+      '<button type="button" class="fit-button" aria-label="Alle zeigen" title="Alle zeigen"><svg class="icon"><use href="#i-fit" /></svg></button>';
     this.container.querySelector("button").addEventListener("click", () => fitAll(true));
     return this.container;
   }
@@ -262,7 +277,6 @@ watchPitch(map);
 followTerrain(map, () => [
   ...[...markers.values()].map((entry) => entry.marker),
   ...[...clusterMarkers.values()].map((entry) => entry.marker),
-  ...(typeof tl !== "undefined" ? tl.markers : []),
   ...(popup.isOpen() ? [popup] : []),
   ...(clusterPopup.isOpen() ? [clusterPopup] : []),
 ]);
@@ -343,7 +357,7 @@ function located() {
 function fitAll(animate) {
   const points = drawnDevices().map((d) => [d.position.longitude, d.position.latitude]);
   if (points.length === 0) {
-    if (animate) toast("No device has sent a position yet.");
+    if (animate) toast("Noch kein Gerät hat eine Position gesendet.");
     return;
   }
   const padding = mapPadding();
@@ -387,9 +401,19 @@ function pinHtml(device, kind) {
   if (kind === "ghost") {
     return `<span class="pin__body"><span class="pin__chipwrap"><span class="pin__chip pin__chip--ghost">${typeIcon(device, " dtype--chip")}</span></span>${label}</span>`;
   }
-  // The avatar pin looks like the person's row: their name for the letters and their colour.
+  // The avatar pin looks like the person's row, with a ring in the colour of their role and the
+  // role as a badge: a target for hunters, handcuffs once a hunted person was caught.
   const avatar = avatarHtml(device, "", { label: ownerName(device), colour: `user:${device.userId}` });
-  return `<span class="pin__body"><span class="pin__bubble">${avatar}${typeIcon(device, " dtype--badge")}</span>${label}</span>`;
+  const role = roleOf(device);
+  const personLabel = `<span class="pin__label">${esc(ownerName(device))}${role === "crew" ? "" : ` · ${esc(isCaught(device) ? "Gefasst" : ROLE_LABELS[role])}`}</span>`;
+  return `<span class="pin__body"><span class="pin__bubble">${avatar}${roleBadge(device)}</span>${personLabel}</span>`;
+}
+
+function roleBadge(device) {
+  const role = roleOf(device);
+  if (role === "crew") return typeIcon(device, " dtype--badge");
+  const icon = isCaught(device) ? "i-handcuff" : role === "hunter" ? "i-target" : "i-user";
+  return `<svg class="icon dtype dtype--badge role-badge role-badge--${role}" aria-hidden="true"><use href="#${icon}" /></svg>`;
 }
 
 // Pins closer than this on the screen merge into one cluster marker.
@@ -477,12 +501,12 @@ function updateClusters() {
     entry.members = members;
     entry.target = [lng, lat];
     placeCluster(entry);
-    const sig = people.map(({ device }) => `${device.userId}|${device.avatarUrl}|${freshness(device)}|${ownerName(device)}`).join(";");
+    const sig = people.map(({ device }) => `${device.userId}|${device.avatarUrl}|${freshness(device)}|${ownerName(device)}|${roleOf(device)}|${isCaught(device)}`).join(";");
     if (entry.key !== sig) {
       entry.el.innerHTML = clusterHtml(people);
       entry.key = sig;
       const names = people.map(({ device }) => ownerName(device)).join(", ");
-      entry.el.setAttribute("aria-label", `${people.length === 1 ? names : `${people.length} people: ${names}`}, ${members.length} ${members.length === 1 ? "device" : "devices"} close together`);
+      entry.el.setAttribute("aria-label", `${people.length === 1 ? names : `${people.length} Personen: ${names}`}, ${members.length} ${members.length === 1 ? "Gerät" : "Geräte"} nah beieinander`);
     }
   }
 
@@ -523,7 +547,7 @@ function openCluster(entry) {
           ${avatarHtml(device, "sm", { label: ownerName(device), colour: `user:${device.userId}` })}
           <span class="cluster-row__text">
             <strong>${esc(ownerName(device))}</strong>
-            <span>${typeIcon(device)}${esc(device.deviceId)} · ${esc(STATE_LABELS[state])}</span>
+            <span>${esc(ROLE_LABELS[roleOf(device)])}${isCaught(device) ? " · gefasst" : ""} · ${esc(STATE_LABELS[state])}</span>
           </span>
         </button>`;
     })
@@ -565,11 +589,13 @@ function syncMarkers() {
     }
 
     entry.marker.setLngLat(lngLat);
-    const key = `${kind}|${state}|${device.deviceType}|${device.avatarUrl}|${fullName(device)}|${kind === "ghost" ? device.lastPing : ""}`;
+    const key = `${kind}|${state}|${device.deviceType}|${device.avatarUrl}|${fullName(device)}|${roleOf(device)}|${isCaught(device)}|${kind === "ghost" ? device.lastPing : ""}`;
     if (entry.key !== key) {
       entry.el.innerHTML = pinHtml(device, kind);
       entry.el.dataset.state = state;
       entry.el.dataset.kind = kind;
+      entry.el.dataset.role = roleOf(device);
+      entry.el.dataset.caught = String(isCaught(device));
       entry.el.setAttribute("aria-label", `${fullName(device)}, ${STATE_LABELS[state]}`);
       entry.key = key;
     }
@@ -587,22 +613,34 @@ function syncMarkers() {
 
 function popupHtml(device) {
   const state = freshness(device);
-  // The ground there, from the server's elevation tiles; nothing while it does not know it.
-  const height = device.position ? altitudeText(device.position.altitude) : "";
+  const accuracy = device.position?.accuracy != null ? ` · ±${Math.round(device.position.accuracy)} m` : "";
   const coords = device.position
-    ? `${device.position.latitude.toFixed(5)}, ${device.position.longitude.toFixed(5)}${height ? ` · ${height}` : ""}`
-    : "No position yet";
+    ? `${device.position.latitude.toFixed(5)}, ${device.position.longitude.toFixed(5)}${accuracy}`
+    : "Noch keine Position";
+  const role = roleOf(device);
+  const caught = isCaught(device);
+  const roleText = role === "crew" ? "Crew" : caught ? `Gefasst um ${clockTime(device.owner.caughtAt)}` : ROLE_LABELS[role];
+  // Offline the server wakes the phone with a push, if it has one.
+  const ask = state === "offline" ? "Per Push wecken" : "Position auffrischen";
+  const caughtButton =
+    role === "hunted"
+      ? `<button class="btn btn--small${caught ? " btn--ghost" : " btn--danger"}" type="button" data-caught="${device.userId}" data-value="${!caught}">${caught ? "Wieder freigeben" : "Gefasst"}</button>`
+      : "";
   return `
-    <div class="popup">
+    <div class="popup" data-role="${role}">
       <div class="popup__head">
-        ${avatarHtml(device, "lg")}
+        ${avatarHtml(device, "lg", { label: ownerName(device), colour: `user:${device.userId}` })}
         <div>
-          <strong class="popup__name">${esc(fullName(device))}</strong>
-          <span class="popup__state">${typeIcon(device)}${esc(STATE_LABELS[state])} · ${esc(timeAgo(device.lastPing))}${batteryHtml(device)}</span>
+          <strong class="popup__name">${esc(ownerName(device))}</strong>
+          <span class="popup__role role-tag role-tag--${caught ? "caught" : role}">${esc(roleText)}</span>
+          <span class="popup__state">${typeIcon(device)}${esc(device.deviceId)} · ${esc(STATE_LABELS[state])} · ${esc(timeAgo(device.lastPing))}${batteryHtml(device)}</span>
         </div>
       </div>
       <p class="popup__coords">${coords}</p>
-      ${state === "offline" ? "" : '<button class="btn btn--small btn--ghost" type="button" data-ping>Ask for a fresh position</button>'}
+      <div class="popup__actions">
+        ${caughtButton}
+        <button class="btn btn--small btn--ghost" type="button" data-ping data-label="${ask}">${ask}</button>
+      </div>
     </div>`;
 }
 
@@ -615,12 +653,17 @@ function syncPopup() {
   popup.setLngLat([device.position.longitude, device.position.latitude]).setHTML(popupHtml(device));
   if (!popup.isOpen()) popup.addTo(map);
   popup.getElement().querySelector("[data-ping]")?.addEventListener("click", (event) => pingDevice(device, event.currentTarget));
+  popup.getElement().querySelector("[data-caught]")?.addEventListener("click", (event) => {
+    const button = event.currentTarget;
+    setCaught(Number(button.dataset.caught), button.dataset.value === "true", button);
+  });
 }
 
 async function pingDevice(device, button) {
   const labelled = !button.classList.contains("icon-btn");
+  const label = button.dataset.label || button.textContent;
   button.disabled = true;
-  if (labelled) button.textContent = "Asking…";
+  if (labelled) button.textContent = "Frage an…";
   try {
     const response = await fetch("/api/sendPing", {
       method: "POST",
@@ -628,14 +671,15 @@ async function pingDevice(device, button) {
       body: JSON.stringify({ deviceId: device.deviceId, userId: device.userId }),
     });
     if (response.status === 401) return (window.location.href = "/login");
-    if (!response.ok) toast("The device is not connected right now.");
+    if (response.status === 202) toast((await response.json().catch(() => ({}))).message || "Angefragt, noch keine Antwort.");
+    else if (!response.ok) toast((await response.json().catch(() => ({}))).detail || "Das Gerät ist gerade nicht erreichbar.");
   } catch {
-    toast("The server is not reachable.");
+    toast("Der Server ist nicht erreichbar.");
   }
   // The answer arrives over the socket and redraws the popup.
   if (button.isConnected) {
     button.disabled = false;
-    if (labelled) button.textContent = "Ask for a fresh position";
+    if (labelled) button.textContent = label;
   }
 }
 
@@ -656,7 +700,10 @@ function comparePrimary(a, b) {
   );
 }
 
-// One entry per person, the own account first, then by how alive their primary device is.
+// Free hunted people first (they matter most), then the caught, the hunters, the crew.
+const roleRank = (device) => (isCaught(device) ? 0.5 : ROLE_ORDER[roleOf(device)] ?? 3);
+
+// One entry per person: by role, then by how alive their primary device is.
 function groupByUser() {
   const groups = new Map();
   for (const device of devices) {
@@ -669,7 +716,7 @@ function groupByUser() {
   }
   return [...groups.values()].sort(
     (a, b) =>
-      (isOwn(b.primary) ? 1 : 0) - (isOwn(a.primary) ? 1 : 0) ||
+      roleRank(a.primary) - roleRank(b.primary) ||
       STATE_ORDER[freshness(a.primary)] - STATE_ORDER[freshness(b.primary)] ||
       a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
   );
@@ -678,20 +725,63 @@ function groupByUser() {
 const personAvatar = (group, size = "") => avatarHtml(group.primary, size, { label: group.name, colour: `user:${group.userId}` });
 const openUsers = new Set();
 
-// "iPhone · online" or "iPad · 5 min ago", with a hint when there are more devices.
+// "Pixel 8 · vor 4 s" or "Pixel 8 · vor 5 min", with a hint when there are more devices.
 function personMeta(group) {
   const device = group.primary;
   const state = freshness(device);
-  const when = state === "online" ? "online" : state === "stale" ? "no recent position" : device.lastPing ? timeAgo(device.lastPing) : "offline";
+  const when = state === "offline" && !device.lastPing ? "offline" : timeAgo(device.lastPing);
   const more = group.devices.length - 1;
-  return `${device.deviceId} · ${when}${more ? ` · +${more} ${more === 1 ? "device" : "devices"}` : ""}`;
+  return `${device.deviceId} · ${when}${more ? ` · +${more} ${more === 1 ? "Gerät" : "Geräte"}` : ""}`;
+}
+
+function roleTag(device) {
+  const role = roleOf(device);
+  const caught = isCaught(device);
+  const text = caught ? "Gefasst" : ROLE_LABELS[role];
+  return `<span class="role-tag role-tag--${caught ? "caught" : role}">${esc(text)}</span>`;
+}
+
+// The quick "gefasst" switch in a hunted person's row.
+function caughtButtonHtml(device) {
+  if (roleOf(device) !== "hunted") return "";
+  const caught = isCaught(device);
+  const label = caught ? `${ownerName(device)} wieder freigeben` : `${ownerName(device)} gefasst`;
+  return `<button class="icon-btn person__caught${caught ? " is-on" : ""}" type="button" data-caught="${device.userId}" data-value="${!caught}" aria-pressed="${caught}" aria-label="${esc(label)}" title="${esc(label)}"><svg class="icon"><use href="#i-handcuff" /></svg></button>`;
+}
+
+// Sets or clears "gefasst". Setting it alerts every phone, so it asks first.
+async function setCaught(userId, caught, button) {
+  const person = allDevices.find((d) => d.userId === userId);
+  const name = person ? ownerName(person) : "Diese Person";
+  if (caught && !confirm(`${name} als gefasst markieren? Alle Handys bekommen eine Meldung.`)) return;
+  if (button) button.disabled = true;
+  try {
+    const response = await fetch(`/api/players/${userId}/caught`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ caught }),
+    });
+    if (response.status === 401) return (window.location.href = "/login");
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) return toast(body.detail || "Das hat nicht geklappt.");
+    toast(caught ? `${name} ist gefasst.` : `${name} ist wieder frei.`);
+    // The new state arrives over the socket; until then show it right away.
+    if (body.user) {
+      for (const device of allDevices) if (device.userId === userId) device.owner = { ...device.owner, caughtAt: body.user.caughtAt ?? null };
+      render();
+    }
+  } catch {
+    toast("Der Server ist nicht erreichbar.");
+  } finally {
+    if (button?.isConnected) button.disabled = false;
+  }
 }
 
 // Your own devices, and as the admin everyone's.
 const canPickPrimary = (device) => typeof me !== "undefined" && me !== null && (device.userId === me.id || me.isAdmin);
 
 function starHtml(device) {
-  const label = device.primary ? `${device.deviceId} is the main device, click for automatic` : `Make ${device.deviceId} the main device`;
+  const label = device.primary ? `${device.deviceId} ist das Hauptgerät, klicken für automatisch` : `${device.deviceId} zum Hauptgerät machen`;
   return `<button class="icon-btn subdevice__star${device.primary ? " is-on" : ""}" type="button" data-primary="${esc(keyOf(device))}" aria-pressed="${Boolean(device.primary)}" aria-label="${esc(label)}" title="${esc(label)}"><svg class="icon"><use href="#i-star" /></svg></button>`;
 }
 
@@ -707,10 +797,10 @@ async function setPrimary(device, button) {
     });
     if (response.status === 401) return (window.location.href = "/login");
     // The new list arrives over the socket and redraws the panel.
-    if (!response.ok) toast("The main device could not be changed.");
-    else toast(device.primary ? "Main device: picked automatically" : `${device.deviceId} is the main device now`);
+    if (!response.ok) toast("Das Hauptgerät konnte nicht geändert werden.");
+    else toast(device.primary ? "Hauptgerät: automatisch" : `${device.deviceId} ist jetzt das Hauptgerät`);
   } catch {
-    toast("The server is not reachable.");
+    toast("Der Server ist nicht erreichbar.");
   } finally {
     button.disabled = false;
   }
@@ -730,7 +820,7 @@ function subDeviceHtml(device, pickable) {
         </span>
       </button>
       ${pickable ? starHtml(device) : ""}
-      ${askable ? `<button class="icon-btn subdevice__ask" type="button" data-ask="${esc(keyOf(device))}" aria-label="Ask ${esc(device.deviceId)} for a fresh position" title="Ask for a fresh position"><svg class="icon"><use href="#i-refresh" /></svg></button>` : ""}
+      ${askable ? `<button class="icon-btn subdevice__ask" type="button" data-ask="${esc(keyOf(device))}" aria-label="Position von ${esc(device.deviceId)} auffrischen" title="Position auffrischen"><svg class="icon"><use href="#i-refresh" /></svg></button>` : ""}
     </li>`;
 }
 
@@ -753,8 +843,8 @@ function renderPanel() {
     listEl.innerHTML = `
       <li class="empty">
         <span class="empty__icon"><svg class="icon"><use href="#i-phone" /></svg></span>
-        <strong>${filtered ? "Nobody here yet" : "No devices yet"}</strong>
-        ${filtered ? "No one in this group has shared a device." : "Sign in with the NeoPin app and the phone shows up here."}
+        <strong>${filtered ? "Niemand in dieser Rolle" : "Noch keine Geräte"}</strong>
+        ${filtered ? "In dieser Rolle sendet gerade kein Handy." : "Melde dich in der NeoPin-App an, dann erscheint das Handy hier."}
       </li>`;
     return;
   }
@@ -767,16 +857,17 @@ function renderPanel() {
         .map((device) => subDeviceHtml(device, group.devices.length > 1 && canPickPrimary(device)))
         .join("")}</ul>` : "";
       return `
-        <li class="person${open ? " is-open" : ""}">
+        <li class="person${open ? " is-open" : ""}" data-role="${roleOf(group.primary)}" data-caught="${isCaught(group.primary)}">
           <button class="device person__head${holdsSelection ? " is-selected" : ""}" type="button" data-user="${group.userId}"
             data-state="${freshness(group.primary)}" data-located="${Boolean(group.primary.position)}" aria-expanded="${open}">
             ${personAvatar(group)}
             <span class="device__text">
-              <span class="device__name">${esc(group.name)}${isOwn(group.primary) ? ' <span class="own">you</span>' : ""}</span>
+              <span class="device__name">${esc(group.name)} ${roleTag(group.primary)}${isOwn(group.primary) ? ' <span class="own">du</span>' : ""}</span>
               <span class="device__meta">${typeIcon(group.primary)}<span class="device__meta-text">${esc(personMeta(group))}</span>${batteryHtml(group.primary)}</span>
             </span>
             <svg class="icon person__chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
           </button>
+          ${caughtButtonHtml(group.primary)}
           ${subs}
         </li>`;
     })
@@ -788,6 +879,8 @@ function render() {
   renderPanel();
   syncPopup();
   document.documentElement.style.setProperty("--sheet-height", `${panel.offsetHeight + 16}px`);
+  // game.js redraws the proximity lines, the role chips and the "frei" count with it.
+  document.dispatchEvent(new Event("neopin:render"));
 }
 
 // From the list the map zooms in on the device, from a pin it only moves enough
@@ -796,7 +889,7 @@ function select(id, { zoomIn = true, keepPanel = false } = {}) {
   selectedId = id;
   const device = devices.find((d) => keyOf(d) === id);
   if (phone.matches && id && !keepPanel) setExpanded(false);
-  if (device && !device.position) toast(`${fullName(device)} has not sent a position yet.`);
+  if (device && !device.position) toast(`${fullName(device)} hat noch keine Position gesendet.`);
   if (device?.position) {
     map.flyTo({
       center: [device.position.longitude, device.position.latitude],
@@ -809,6 +902,8 @@ function select(id, { zoomIn = true, keepPanel = false } = {}) {
 }
 
 listEl.addEventListener("click", (event) => {
+  const caught = event.target.closest("[data-caught]");
+  if (caught) return setCaught(Number(caught.dataset.caught), caught.dataset.value === "true", caught);
   const star = event.target.closest("[data-primary]");
   if (star) {
     const device = devices.find((d) => keyOf(d) === star.dataset.primary);
@@ -842,7 +937,7 @@ function setExpanded(expanded) {
 panelToggle.addEventListener("click", () => setExpanded(panel.dataset.expanded !== "true"));
 
 refreshButton.addEventListener("click", () => {
-  if (socket?.readyState !== WebSocket.OPEN) return toast("Not connected to the server.");
+  if (socket?.readyState !== WebSocket.OPEN) return toast("Keine Verbindung zum Server.");
   socket.send(JSON.stringify({ type: "pingDevices" }));
   refreshButton.classList.add("is-busy");
   refreshButton.disabled = true;
@@ -855,13 +950,13 @@ refreshButton.addEventListener("click", () => {
 // Live data
 
 function filterDevices() {
-  return groupFilter === null ? allDevices : allDevices.filter((d) => d.groupIds?.includes(groupFilter));
+  return roleFilter === null ? allDevices : allDevices.filter((d) => roleOf(d) === roleFilter);
 }
 
-function setGroupFilter(id) {
-  groupFilter = id;
+function setRoleFilter(role) {
+  roleFilter = role;
   try {
-    if (typeof me !== "undefined" && me) localStorage.setItem(`neopin.group.${me.id}`, id === null ? "all" : String(id));
+    localStorage.setItem("neopin.role", role ?? "all");
   } catch {
     // storage can be blocked, the filter just does not stick
   }
@@ -877,7 +972,7 @@ function receive(list) {
   devices = filterDevices();
   if (selectedId && !devices.some((d) => keyOf(d) === selectedId)) selectedId = null;
   render();
-  if (!fittedOnce && located().length > 0 && !document.body.classList.contains("is-timeline")) {
+  if (!fittedOnce && located().length > 0) {
     fittedOnce = true;
     fitAll(false);
   }
@@ -904,13 +999,10 @@ function connect() {
       return;
     }
     if (data.type === "dataResponse") receive(data.devices || []);
-    // Groups, invites or members changed: the devices in view may change with them.
-    if (data.type === "notificationsChanged") document.dispatchEvent(new Event("notificationschanged"));
-    if (data.type === "groupsChanged") {
-      socket.send(JSON.stringify({ type: "getData" }));
-      document.dispatchEvent(new Event("groupschanged"));
-    }
+    // The game's messages go to game.js: proximity, event, alertStatus, settings, eventsCleared.
+    else if (data.type) document.dispatchEvent(new CustomEvent(`neopin:${data.type}`, { detail: data }));
   });
+  socket.addEventListener("open", () => document.dispatchEvent(new Event("neopin:open")));
   socket.addEventListener("close", (event) => {
     if (event.code === 4000) {
       // Also sent when the password changes elsewhere or here. A valid session just reconnects.

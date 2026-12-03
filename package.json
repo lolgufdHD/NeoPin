@@ -1,7 +1,7 @@
 {
   "name": "neopin-server",
   "version": "1.12.3",
-  "description": "Self-hosted NeoPin backend: WebSocket hub for devices plus a live web dashboard",
+  "description": "NeoPin Regie: Live-Standorte von Jägern und Gejagten für die Regie, mit Abstandswarnung, Alarmen und Export für After Effects",
   "keywords": [
     "neopin",
     "location-sharing",
@@ -28,14 +28,10 @@
     "test": "node --test"
   },
   "dependencies": {
+    "@inkanjs/inkan": "^0.11.0",
     "@inkanjs/secure-headers": "^0.2.0",
     "@inkanjs/session": "^0.2.0",
-    "@mapbox/vector-tile": "^3.0.0",
-    "@simplewebauthn/server": "^14.0.3",
-    "@vxnsin/inkan": "^0.8.1",
     "chalk": "^5.4.1",
-    "dotenv": "^16.4.7",
-    "fflate": "^0.8.3",
-    "pbf": "^5.1.2"
+    "dotenv": "^16.4.7"
   }
 }

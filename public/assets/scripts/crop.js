@@ -11,21 +11,21 @@ async function cropAvatar(file) {
   const ih = image.naturalHeight;
 
   return new Promise((resolve) => {
-    openModal("Crop picture");
+    openModal("Bild zuschneiden");
     modalBody.innerHTML = `
       <div class="cropper">
         <div class="cropper__view">
-          <canvas class="cropper__canvas" tabindex="0" role="application" aria-label="Picture position. Arrow keys move it, plus and minus zoom."></canvas>
+          <canvas class="cropper__canvas" tabindex="0" role="application" aria-label="Bildausschnitt. Pfeiltasten verschieben, Plus und Minus zoomen."></canvas>
           <span class="cropper__mask" aria-hidden="true"></span>
         </div>
         <label class="cropper__zoom">
           <span>Zoom</span>
           <input type="range" min="1" max="${CROP_MAX_ZOOM}" step="0.01" value="1" aria-label="Zoom" />
         </label>
-        <p class="hint">Drag to move, scroll or pinch to zoom.</p>
+        <p class="hint">Ziehen zum Verschieben, scrollen oder mit zwei Fingern zoomen.</p>
         <div class="row__edit-actions">
-          <button class="btn btn--small btn--ghost" type="button" data-cancel>Cancel</button>
-          <button class="btn btn--small" type="button" data-save>Save</button>
+          <button class="btn btn--small btn--ghost" type="button" data-cancel>Abbrechen</button>
+          <button class="btn btn--small" type="button" data-save>Speichern</button>
         </div>
       </div>`;
 
@@ -163,7 +163,7 @@ async function cropAvatar(file) {
       modalCleanup = null;
       resolve(value);
     };
-    // Closing with the X, Escape or a click outside counts as Cancel.
+    // Closing with the X, Escape or a click outside counts as Abbrechen.
     modalCleanup = () => finish(null);
 
     modalBody.querySelector("[data-cancel]").addEventListener("click", () => {
@@ -176,7 +176,7 @@ async function cropAvatar(file) {
       closeModal();
       if (blob) finish(blob);
       else {
-        toast("The picture could not be made small enough.");
+        toast("Das Bild ließ sich nicht klein genug machen.");
         finish(null);
       }
     });

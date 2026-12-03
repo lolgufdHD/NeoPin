@@ -25,29 +25,27 @@ function renderAccount() {
   document.getElementById("accountName").textContent = name;
   document.getElementById("accountNameLg").textContent = name;
   document.getElementById("accountUsername").textContent = `@${me.username}`;
-  accountButton.setAttribute("aria-label", `Account: ${name}`);
+  accountButton.setAttribute("aria-label", `Konto: ${name}`);
   avatarRemove.hidden = !me.avatarUrl;
   document.getElementById("openAccounts").hidden = !me.isAdmin;
-  // Older servers cannot hide anyone and send no hiddenUntil, the entry stays away there.
-  document.getElementById("openHide").hidden = me.hiddenUntil === undefined;
-  document.getElementById("hideState").hidden = !(me.hiddenUntil != null && me.hiddenUntil > Date.now());
+  document.getElementById("openBackups").hidden = !me.isAdmin;
   document.getElementById("pwBanner").hidden = !me.mustChangePassword;
   accountWrap.hidden = false;
 }
 
-// Which server build runs: "NeoPin server v1.4.0 · b102d1a · built 27 Oct", the commit links to GitHub.
+// Which server build runs: "NeoPin Regie v1.4.0 · b102d1a · gebaut 27. Okt.", the commit links to GitHub.
 async function renderAbout() {
   const about = document.getElementById("aboutServer");
   try {
     const status = await (await fetch("/api/status")).json();
-    const parts = [`NeoPin server v${esc(status.version)}`];
+    const parts = [`NeoPin Regie v${esc(status.version)}`];
     if (status.commit) {
       const short = esc(status.commit.slice(0, 7));
       parts.push(`<a href="https://github.com/vxnsin/NeoPin/commit/${esc(status.commit)}" target="_blank" rel="noopener">${short}</a>`);
     }
     if (status.builtAt) {
       const built = new Date(status.builtAt);
-      if (!Number.isNaN(built.getTime())) parts.push(`built ${esc(built.toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }))}`);
+      if (!Number.isNaN(built.getTime())) parts.push(`gebaut ${esc(built.toLocaleDateString("de-DE", { day: "numeric", month: "short", year: "numeric" }))}`);
     }
     about.innerHTML = parts.join(" · ");
   } catch {
@@ -57,7 +55,7 @@ async function renderAbout() {
 
 function setMenu(open) {
   accountMenu.hidden = !open;
-  // A short hiding ends on its own, so the menu checks it again whenever it opens.
+  // The about line asks the server again whenever the menu opens.
   if (open) {
     renderAccount();
     renderAbout();
@@ -116,10 +114,10 @@ avatarFile.addEventListener("change", async () => {
     if (!response.ok) throw new Error("rejected");
     me.avatarUrl = (await response.json()).avatarUrl;
     renderAccount();
-    toast("Profile picture updated.");
+    toast("Profilbild geändert.");
   } catch (error) {
     if (error.message === "signed-out") return;
-    toast(error.message === "unreadable" ? "That file is not a picture." : "The picture could not be saved.");
+    toast(error.message === "unreadable" ? "Diese Datei ist kein Bild." : "Das Bild konnte nicht gespeichert werden.");
   }
 });
 
@@ -130,9 +128,9 @@ avatarRemove.addEventListener("click", async () => {
     if (!response.ok) throw new Error("rejected");
     me.avatarUrl = null;
     renderAccount();
-    toast("Profile picture removed.");
+    toast("Profilbild entfernt.");
   } catch (error) {
-    if (error.message !== "signed-out") toast("The picture could not be removed.");
+    if (error.message !== "signed-out") toast("Das Bild konnte nicht entfernt werden.");
   }
 });
 

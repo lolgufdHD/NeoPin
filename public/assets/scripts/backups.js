@@ -14,7 +14,7 @@ function sizeText(bytes) {
 }
 
 function backupRow(backup) {
-  const when = new Date(backup.createdAt).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const when = new Date(backup.createdAt).toLocaleString("de-DE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   return `
     <li class="row">
       <span class="row__icon"><svg class="icon"><use href="#i-database" /></svg></span>
@@ -22,31 +22,31 @@ function backupRow(backup) {
         <strong>${esc(backup.name)}</strong>
         <span>${esc(when)} · ${esc(sizeText(backup.size))}</span>
       </span>
-      <a class="btn btn--small btn--ghost" href="/api/admin/backups/${encodeURIComponent(backup.name)}" download>Download</a>
+      <a class="btn btn--small btn--ghost" href="/api/admin/backups/${encodeURIComponent(backup.name)}" download>Laden</a>
     </li>`;
 }
 
 function renderBackups(list) {
   modalBody.innerHTML = `
     <div class="backup">
-      <p class="hint">A copy of the database: accounts, groups, places and the whole location history. Timetables are left out, the server downloads them again by itself.</p>
-      <a class="btn backup__download" href="/api/admin/backup" download data-download-now><svg class="icon"><use href="#i-download" /></svg>Download backup now</a>
+      <p class="hint">Eine Kopie der Datenbank: Konten, Rollen, Ereignisse und der ganze Positionsverlauf.</p>
+      <a class="btn backup__download" href="/api/admin/backup" download data-download-now><svg class="icon"><use href="#i-download" /></svg>Backup jetzt laden</a>
     </div>
-    <h3 class="gsection">Automatic backups</h3>
+    <h3 class="gsection">Automatische Backups</h3>
     ${
       list.length
         ? `<ul class="rows">${list.map(backupRow).join("")}</ul>`
-        : '<div class="tl-note"><strong>None yet</strong>The server writes one every night at 03:30 into backups/ next to the database, unless BACKUPS=off.</div>'
+        : '<div class="tl-note"><strong>Noch keine</strong>Der Server schreibt jede Nacht um 03:30 eines nach backups/ neben die Datenbank, außer bei BACKUPS=off.</div>'
     }
-    <h3 class="gsection">Restore</h3>
+    <h3 class="gsection">Wiederherstellen</h3>
     <div class="backup">
       <div class="warning" role="note">
         <svg class="icon"><use href="#i-alert" /></svg>
-        <span>Restoring replaces every account, group, place and the whole history with the backup. Whatever happened since it was made is gone. The current database is kept next to it as <code>neopin.db.before-restore</code>.</span>
+        <span>Das Wiederherstellen ersetzt alle Konten, Ereignisse und den ganzen Verlauf durch das Backup. Was seitdem passiert ist, geht verloren. Die jetzige Datenbank bleibt daneben als <code>neopin.db.before-restore</code> liegen.</span>
       </div>
       <div class="row backup__restore">
-        <span class="row__text"><span data-restore-file>Pick a NeoPin backup (.db).</span></span>
-        <button class="btn btn--small btn--danger" type="button" data-restore>Restore from file</button>
+        <span class="row__text"><span data-restore-file>Ein NeoPin-Backup (.db) wählen.</span></span>
+        <button class="btn btn--small btn--danger" type="button" data-restore>Aus Datei wiederherstellen</button>
       </div>
       <p class="form-error" role="alert" data-restore-error></p>
     </div>`;
@@ -59,14 +59,14 @@ async function showBackups() {
     const list = await call("/api/admin/backups");
     if (backupDialogOpen()) renderBackups(list);
   } catch (error) {
-    if (error.message !== "signed-out") note(`<strong>Could not load the backups</strong>${esc(error.message)}`);
+    if (error.message !== "signed-out") note(`<strong>Backups konnten nicht geladen werden</strong>${esc(error.message)}`);
   }
 }
 
 modalBody.addEventListener("click", (event) => {
   if (!backupDialogOpen()) return;
   // Copying a large database takes a moment before the download starts.
-  if (event.target.closest("[data-download-now]")) toast("Preparing the backup…");
+  if (event.target.closest("[data-download-now]")) toast("Backup wird vorbereitet…");
   if (event.target.closest("[data-restore]")) restoreFile.click();
 });
 
@@ -79,16 +79,16 @@ restoreFile.addEventListener("change", () => {
   error.textContent = "";
   modalBody.querySelector("[data-restore-file]").textContent = `${file.name} · ${sizeText(file.size)}`;
   // Asked again in place, it cannot be undone from the dashboard.
-  confirmRemove(button, "Replace the database with this file?", async () => {
+  confirmRemove(button, "Datenbank durch diese Datei ersetzen?", async () => {
     await call("/api/admin/restore", { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file }).catch((failure) => {
       if (failure.message === "signed-out") throw failure;
       error.textContent = failure.message;
       // confirmRemove brings the button back.
-      throw new Error("The backup was not accepted.");
+      throw new Error("Das Backup wurde nicht angenommen.");
     });
     if (!backupDialogOpen()) return;
     note(
-      '<span class="empty__icon"><svg class="icon"><use href="#i-database" /></svg></span><strong>Backup uploaded</strong>Restart the server to finish.'
+      '<span class="empty__icon"><svg class="icon"><use href="#i-database" /></svg></span><strong>Backup hochgeladen</strong>Starte den Server neu, um abzuschließen.'
     );
   });
 });

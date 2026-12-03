@@ -62,27 +62,11 @@ if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
 }
 
 const form = document.getElementById("loginForm");
-const codeInput = document.getElementById("code");
-const codeNote = document.getElementById("codeNote");
 const usernameInput = document.getElementById("username");
-const displayNameInput = document.getElementById("displayName");
 const input = document.getElementById("password");
-const confirmInput = document.getElementById("confirm");
 const toggle = document.getElementById("togglePassword");
 const submit = document.getElementById("submit");
-const submitLabel = document.getElementById("submitLabel");
 const message = document.getElementById("message");
-const lead = document.getElementById("lead");
-const switchRow = document.getElementById("switchRow");
-const switchText = document.getElementById("switchText");
-const switchButton = document.getElementById("switchMode");
-const registerFields = ["codeField", "displayNameField", "confirmField"].map((id) => document.getElementById(id));
-
-let registering = false;
-let invitesOn = false;
-let checkTimer = null;
-let checkSeq = 0;
-let codeValid = null;
 
 function showError(text, target = input) {
   message.textContent = text;
@@ -100,30 +84,16 @@ function clearError() {
   for (const field of form.querySelectorAll("[data-invalid]")) field.removeAttribute("data-invalid");
 }
 
-function setMode(register) {
-  registering = register;
-  clearError();
-  for (const field of registerFields) field.hidden = !register;
-  passkeyRow.hidden = register || !passkeysOn;
-  input.autocomplete = register ? "new-password" : "current-password";
-  lead.textContent = register ? "Create your account with an invite code." : "Sign in to see where your devices are.";
-  submitLabel.textContent = register ? "Create account" : "Sign in";
-  switchText.textContent = register ? "Already have an account?" : "Have an invite code?";
-  switchButton.textContent = register ? "Sign in" : "Create account";
-  (register && !codeInput.value ? codeInput : usernameInput).focus();
-}
-
 toggle.addEventListener("click", () => {
   const show = input.type === "password";
   input.type = show ? "text" : "password";
   toggle.setAttribute("aria-pressed", String(show));
-  toggle.setAttribute("aria-label", show ? "Hide password" : "Show password");
+  toggle.setAttribute("aria-label", show ? "Passwort verbergen" : "Passwort zeigen");
   toggle.querySelector("use").setAttribute("href", show ? "#i-eye-off" : "#i-eye");
   input.focus();
 });
 
 form.addEventListener("input", clearError);
-switchButton.addEventListener("click", () => setMode(!registering));
 
 async function problemText(response, fallback) {
   try {
@@ -134,151 +104,33 @@ async function problemText(response, fallback) {
   }
 }
 
-async function post(url, body) {
-  return fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-}
-
-// The code is checked as soon as it is complete, so a typo shows before the form is filled in.
-function checkCode() {
-  clearTimeout(checkTimer);
-  const seq = ++checkSeq;
-  codeValid = null;
-  codeNote.textContent = "";
-  codeNote.removeAttribute("data-state");
-  if (!isCompleteInviteCode(codeInput.value)) return;
-  checkTimer = setTimeout(async () => {
-    try {
-      const response = await post("/api/invite-codes/check", { code: normaliseInviteCode(codeInput.value) });
-      if (seq !== checkSeq) return;
-      if (response.status === 429) {
-        codeNote.textContent = "Too many attempts. Wait a minute and try again.";
-        codeNote.dataset.state = "bad";
-        return;
-      }
-      const result = response.ok ? await response.json() : { valid: false };
-      codeValid = Boolean(result.valid);
-      codeNote.dataset.state = codeValid ? "ok" : "bad";
-      codeNote.textContent = codeValid
-        ? `Invited by ${result.invitedBy}${result.groupName ? ` · joins ${result.groupName}` : ""}`
-        : "This invite code is not valid";
-    } catch {
-      // The submit still tells the truth, the note is a convenience.
-    }
-  }, 300);
-}
-
-codeInput.addEventListener("input", () => {
-  const formatted = formatInviteCode(codeInput.value);
-  if (formatted !== codeInput.value) codeInput.value = formatted;
-  checkCode();
-});
-
-const USERNAME_RULE = /^[A-Za-z0-9_.-]{3,32}$/;
-
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   const username = usernameInput.value.trim();
-
-  if (registering) {
-    if (!isCompleteInviteCode(codeInput.value)) return showError("Enter the invite code you received.", codeInput);
-    if (codeValid === false) return showError("This invite code is not valid.", codeInput);
-    if (!USERNAME_RULE.test(username)) return showError("Username: 3 to 32 letters, digits, dot, dash or underscore.", usernameInput);
-    if (input.value.length < 8) return showError("The password needs at least 8 characters.");
-    if (input.value !== confirmInput.value) return showError("The passwords do not match.", confirmInput);
-  } else {
-    if (!username) return showError("Enter your username.", usernameInput);
-    if (!input.value) return showError("Enter your password.");
-  }
+  if (!username) return showError("Benutzernamen eingeben.", usernameInput);
+  if (!input.value) return showError("Passwort eingeben.");
 
   submit.disabled = true;
   submit.classList.add("is-busy");
   message.textContent = "";
   try {
-    if (registering) {
-      const created = await post("/api/register", {
-        code: normaliseInviteCode(codeInput.value),
-        username,
-        password: input.value,
-        ...(displayNameInput.value.trim() && { displayName: displayNameInput.value.trim() }),
-      });
-      if (!created.ok) {
-        if (created.status === 429) return showError("Too many attempts. Wait a minute and try again.", codeInput);
-        if (created.status === 404) return showError("This invite code is not valid.", codeInput);
-        const text = await problemText(created, "The account could not be created.");
-        return showError(text, created.status === 409 || created.status === 400 ? usernameInput : input);
-      }
-    }
-    const response = await post("/login", { username, password: input.value });
+    const response = await fetch("/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password: input.value }),
+    });
     if (response.ok) {
       window.location.href = "/";
       return;
     }
-    if (response.status === 401) showError("Username or password is not right.");
-    else if (response.status === 429) showError("Too many attempts. Wait a minute and try again.");
-    else showError(await problemText(response, "The server could not sign you in. Try again."));
+    if (response.status === 401) showError("Benutzername oder Passwort stimmt nicht.");
+    else if (response.status === 403) showError("Dieses Konto ist für die App. Das Dashboard ist nur für die Crew.", usernameInput);
+    else if (response.status === 429) showError("Zu viele Versuche. Eine Minute warten und nochmal.");
+    else showError(await problemText(response, "Der Server konnte dich nicht anmelden. Nochmal versuchen."));
   } catch {
-    showError("The server is not reachable.");
+    showError("Der Server ist nicht erreichbar.");
   } finally {
     submit.disabled = false;
     submit.classList.remove("is-busy");
   }
 });
-
-// Passkeys: no username, the browser offers the passkeys it has for this server.
-const passkeyRow = document.getElementById("passkeyRow");
-const passkeyButton = document.getElementById("passkeyButton");
-let passkeysOn = false;
-
-passkeyButton.addEventListener("click", async () => {
-  clearError();
-  passkeyButton.disabled = true;
-  try {
-    const options = await post("/login/passkey/options", {});
-    if (!options.ok) {
-      message.textContent =
-        options.status === 429 ? "Too many attempts. Wait a minute and try again." : await problemText(options, "Passkeys are not available.");
-      return;
-    }
-    let credential;
-    try {
-      credential = await getPasskey(await options.json());
-    } catch (error) {
-      message.textContent = passkeyErrorText(error, false) ?? "";
-      return;
-    }
-    const response = await post("/login/passkey", { credential });
-    if (response.ok) {
-      window.location.href = "/";
-      return;
-    }
-    if (response.status === 401) message.textContent = "This passkey is not known here. Sign in with your password and add it again.";
-    else if (response.status === 429) message.textContent = "Too many attempts. Wait a minute and try again.";
-    else message.textContent = await problemText(response, "The server could not sign you in. Try again.");
-  } catch {
-    message.textContent = "The server is not reachable.";
-  } finally {
-    passkeyButton.disabled = false;
-  }
-});
-
-// Sign-up is only offered while the server has invite codes on. A link with ?code= opens it directly.
-fetch("/api/status")
-  .then((response) => (response.ok ? response.json() : null))
-  .then((status) => {
-    passkeysOn = Boolean(status?.passkeys) && passkeysSupported();
-    passkeyRow.hidden = !passkeysOn || registering;
-    invitesOn = Boolean(status?.invites);
-    if (!invitesOn) return;
-    switchRow.hidden = false;
-    const code = new URLSearchParams(location.search).get("code");
-    if (code) {
-      codeInput.value = formatInviteCode(code);
-      setMode(true);
-      checkCode();
-    }
-  })
-  .catch(() => {});

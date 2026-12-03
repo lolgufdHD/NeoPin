@@ -1,0 +1,179 @@
+import { test, beforeEach, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { deviceHeaders, startServer } from "./helpers.js";
+
+let s;
+
+beforeEach(async () => {
+  s = await startServer();
+});
+
+afterEach(async () => {
+  await s.stop();
+});
+
+// Waits for the next message of this type on a socket, skipping the others.
+async function nextOf(client, type, ms = 2000) {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    const msg = await Promise.race([client.next(), new Promise((resolve) => setTimeout(() => resolve(null), deadline - Date.now()))]);
+    if (!msg) break;
+    if (msg.type === type) return msg;
+  }
+  throw new Error(`no ${type} message`);
+}
+
+async function viewer(cookie) {
+  const client = await s.connect({ cookie });
+  client.send({ type: "authenticate", viewer: true });
+  assert.equal((await client.next()).successful, true);
+  return client;
+}
+
+const json = (body) => ({ method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+test("the dashboard is for the crew, hunters and hunted only use the app", async () => {
+  await s.account("regie");
+  await s.account("jaeger", "hunter");
+  const refused = await s.post("/login", { username: "jaeger", password: "correct-horse" });
+  assert.equal(refused.status, 403);
+  const crew = await s.post("/login", { username: "regie", password: "correct-horse" });
+  assert.equal(crew.status, 200);
+});
+
+test("a player sees only itself and none of the crew's routes", async () => {
+  await s.account("regie");
+  const hunter = await s.account("jaeger", "hunter");
+  await s.account("fuchs", "hunted");
+  const headers = deviceHeaders("phone", hunter.token);
+  const devices = await (await fetch(`${s.baseUrl}/api/getData`, { headers })).json();
+  assert.deepEqual(
+    devices.map((d) => d.owner.username),
+    ["jaeger"]
+  );
+  assert.equal((await fetch(`${s.baseUrl}/api/users`, { headers })).status, 403);
+  assert.equal((await fetch(`${s.baseUrl}/api/events`, { headers })).status, 403);
+});
+
+test("caught: the phones get a big alert, the caught person one of their own, and confirm it", async () => {
+  const regie = await s.account("regie");
+  const hunter = await s.account("jaeger", "hunter");
+  const fox = await s.account("fuchs", "hunted");
+  const hunterPhone = await s.device("jaeger", "phone", hunter.token);
+  const foxPhone = await s.device("fuchs", "phone", fox.token);
+  assert.equal(hunterPhone.reply.me.role, "hunter");
+  const dashboard = await viewer(regie.cookie);
+
+  const res = await fetch(`${s.baseUrl}/api/players/${fox.user.id}/caught`, { ...json({ caught: true }), headers: { cookie: regie.cookie, "content-type": "application/json" } });
+  assert.equal(res.status, 200);
+  const { user, event } = await res.json();
+  assert.ok(user.caughtAt > 0);
+  assert.equal(event.type, "caught");
+  assert.equal(event.alert.total, 3);
+
+  const toHunter = await nextOf(hunterPhone, "alert");
+  assert.equal(toHunter.kind, "caught");
+  assert.match(toHunter.body, /fuchs wurde gefasst/);
+  const toFox = await nextOf(foxPhone, "alert");
+  assert.equal(toFox.title, "Du wurdest gefasst");
+  assert.equal((await nextOf(foxPhone, "me")).me.caughtAt, user.caughtAt);
+
+  // The hunter's phone confirms over HTTP, as the app does from the background.
+  const ack = await fetch(`${s.baseUrl}/api/alerts/${toHunter.id}/ack`, {
+    method: "POST",
+    headers: { ...deviceHeaders("phone", hunter.token), "content-type": "application/json" },
+    body: JSON.stringify({ state: "seen" }),
+  });
+  assert.equal(ack.status, 204);
+  const status = await nextOf(dashboard, "alertStatus");
+  assert.equal(status.eventId, event.id);
+  assert.equal(status.alert.seen, 1);
+  assert.ok(status.alert.pending.includes("fuchs"));
+
+  // Caught twice is no new event.
+  const again = await fetch(`${s.baseUrl}/api/players/${fox.user.id}/caught`, { ...json({ caught: true }), headers: { cookie: regie.cookie, "content-type": "application/json" } });
+  assert.equal((await again.json()).event, null);
+});
+
+test("only the hunted can be caught", async () => {
+  const regie = await s.account("regie");
+  const hunter = await s.account("jaeger", "hunter");
+  const res = await fetch(`${s.baseUrl}/api/players/${hunter.user.id}/caught`, { ...json({ caught: true }), headers: { cookie: regie.cookie, "content-type": "application/json" } });
+  assert.equal(res.status, 400);
+});
+
+test("a message to the hunters reaches only the hunters", async () => {
+  const regie = await s.account("regie");
+  const hunter = await s.account("jaeger", "hunter");
+  const fox = await s.account("fuchs", "hunted");
+  const hunterPhone = await s.device("jaeger", "phone", hunter.token);
+  const foxPhone = await s.device("fuchs", "phone", fox.token);
+  const res = await fetch(`${s.baseUrl}/api/messages`, {
+    method: "POST",
+    headers: { cookie: regie.cookie, "content-type": "application/json" },
+    body: JSON.stringify({ target: "hunters", text: "Zum Marktplatz" }),
+  });
+  assert.equal(res.status, 201);
+  const alert = await nextOf(hunterPhone, "alert");
+  assert.equal(alert.body, "Zum Marktplatz");
+  await assert.rejects(nextOf(foxPhone, "alert", 300));
+});
+
+test("a hunter close to a free hunted person warns the dashboard, until they are apart again", async () => {
+  const regie = await s.account("regie");
+  const hunter = await s.account("jaeger", "hunter");
+  const fox = await s.account("fuchs", "hunted");
+  const hunterPhone = await s.device("jaeger", "phone", hunter.token);
+  const foxPhone = await s.device("fuchs", "phone", fox.token);
+  const dashboard = await viewer(regie.cookie);
+  const settings = await fetch(`${s.baseUrl}/api/game/settings`, { ...json({ proximityM: 200 }), headers: { cookie: regie.cookie, "content-type": "application/json" } });
+  assert.equal(settings.status, 200);
+
+  hunterPhone.send({ type: "updatePosition", latitude: 52.5, longitude: 13.4 });
+  foxPhone.send({ type: "updatePosition", latitude: 52.5009, longitude: 13.4 });
+  const warning = await nextOf(dashboard, "event");
+  assert.equal(warning.event.type, "proximity");
+  assert.equal(warning.event.userName, "fuchs");
+  assert.equal(warning.event.otherName, "jaeger");
+  assert.ok(warning.event.distanceM > 90 && warning.event.distanceM < 110);
+  let pairs = (await nextOf(dashboard, "proximity")).pairs;
+  while (pairs.length === 0) pairs = (await nextOf(dashboard, "proximity")).pairs;
+  assert.equal(pairs[0].hunterId, hunter.user.id);
+
+  foxPhone.send({ type: "updatePosition", latitude: 52.52, longitude: 13.4 });
+  while (pairs.length > 0) pairs = (await nextOf(dashboard, "proximity")).pairs;
+  assert.deepEqual(pairs, []);
+});
+
+test("the export gives the tracks in every format", async () => {
+  const regie = await s.account("regie");
+  const hunter = await s.account("jaeger", "hunter");
+  const phone = await s.device("jaeger", "phone", hunter.token);
+  const start = Date.now() - 60_000;
+  phone.send({
+    type: "positionBatch",
+    points: [
+      { latitude: 52.5, longitude: 13.4, recordedAt: start },
+      { latitude: 52.501, longitude: 13.401, recordedAt: start + 10_000 },
+      { latitude: 52.502, longitude: 13.402, recordedAt: start + 20_000 },
+    ],
+  });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const get = (format) =>
+    fetch(`${s.baseUrl}/api/export?format=${format}&from=${start - 1000}&to=${Date.now()}`, { headers: { cookie: regie.cookie } });
+
+  const data = await (await get("json")).json();
+  assert.equal(data.people.length, 1);
+  assert.equal(data.people[0].name, "jaeger");
+  assert.equal(data.people[0].points.length, 3);
+
+  const jsx = await (await get("jsx")).text();
+  assert.match(jsx, /app\.project\.items\.addComp/);
+  assert.match(jsx, /setValuesAtTimes/);
+  const csv = await (await get("csv")).text();
+  assert.equal(csv.trim().split("\r\n").length, 4);
+  assert.match(await (await get("gpx")).text(), /<trkpt lat="52.5" lon="13.4">/);
+  const geo = await (await get("geojson")).json();
+  assert.equal(geo.features[0].geometry.type, "LineString");
+  assert.equal(geo.features[0].geometry.coordinates.length, 3);
+});

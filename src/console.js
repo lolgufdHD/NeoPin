@@ -17,7 +17,7 @@ export function startConsole(sockets) {
       console.log(chalk.bold("Available commands:"));
       const line = (cmd, text) => console.log(`  ${chalk.red.bold(cmd)} ${chalk.gray("→")} ${text}`);
       line("users", "List all accounts");
-      line("createUser <name> <password>", "Create an account");
+      line("createUser <name> <password> [hunter|hunted|crew]", "Konto anlegen (Rolle, Standard crew)");
       line("passwd <name> <password>", "Set a new password, logs that account out everywhere");
       line("device-list", "List all known devices");
       line("sendPing <name> [deviceId]", "Request a fresh location from one or all devices of an account");
@@ -28,13 +28,14 @@ export function startConsole(sockets) {
     users() {
       const users = listUsers();
       if (users.length === 0) return console.log(chalk.yellow("No accounts yet. Create the first one in the dashboard."));
-      users.forEach((u) => console.log(`${chalk.whiteBright(u.username)} · ${u.display_name} · since ${u.created_at.slice(0, 10)}`));
+      users.forEach((u) => console.log(`${chalk.whiteBright(u.username)} · ${u.display_name} · ${u.is_admin ? "crew (admin)" : u.role ?? "crew"} · since ${u.created_at.slice(0, 10)}`));
     },
 
-    createUser(name, password) {
-      if (!name || !password) return console.log(chalk.red("Usage: createUser <name> <password>"));
+    createUser(name, password, role = "crew") {
+      if (!name || !password) return console.log(chalk.red("Usage: createUser <name> <password> [hunter|hunted|crew]"));
       try {
-        const user = createUser({ username: name, password });
+        if (!["hunter", "hunted", "crew"].includes(role)) return console.log(chalk.red("Rolle: hunter, hunted oder crew"));
+        const user = createUser({ username: name, password, role });
         console.log(chalk.green(`Account ${user.username} created.`));
       } catch (error) {
         console.log(chalk.red(error.message));

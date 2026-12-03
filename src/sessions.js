@@ -1,4 +1,4 @@
-import { memoryStore } from "@vxnsin/inkan";
+import { memoryStore } from "@inkanjs/inkan";
 import { session } from "@inkanjs/session";
 import { config } from "./config.js";
 

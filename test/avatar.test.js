@@ -2,7 +2,7 @@ import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { config } from "../src/config.js";
 import { getDb } from "../src/db.js";
-import { deviceHeaders, shareGroup, startServer } from "./helpers.js";
+import { deviceHeaders, startServer } from "./helpers.js";
 
 let s;
 let luis;
@@ -24,17 +24,20 @@ const upload = (body, { token = luis.token, deviceId = "phone", type = "image/jp
     body,
   });
 
-test("an account uploads its picture and every device gets the new avatarUrl", async () => {
-  const phone = await s.device("luis", "phone", luis.token);
-  await phone.next();
+test("an account uploads its picture and the dashboard gets the new avatarUrl", async () => {
+  await s.device("luis", "phone", luis.token);
+  // Phones get no device lists any more, only the dashboard does.
+  const dashboard = await s.connect({ cookie: luis.cookie });
+  dashboard.send({ type: "authenticate", viewer: true });
+  assert.equal((await dashboard.next()).successful, true);
 
   const res = await upload(jpeg());
   assert.equal(res.status, 200);
   const { avatarUrl } = await res.json();
   assert.match(avatarUrl, new RegExp(`^/avatars/${luis.user.id}\\?v=[\\w-]{12}$`));
 
-  const update = await phone.next();
-  assert.equal(update.type, "dataResponse");
+  let update = await dashboard.next();
+  while (update.type !== "dataResponse" || update.devices[0]?.avatarUrl !== avatarUrl) update = await dashboard.next();
   assert.equal(update.devices[0].avatarUrl, avatarUrl);
 });
 
@@ -59,10 +62,11 @@ test("the picture is served to everyone who is signed in", async () => {
   assert.equal((await fetch(s.baseUrl + avatarUrl, { headers: deviceHeaders("phone", luis.token) })).status, 200);
   assert.equal((await fetch(s.baseUrl + avatarUrl)).status, 401);
 
+  // The crew sees everyone's picture, a player only its own.
   const anna = await s.account("anna");
-  assert.equal((await fetch(s.baseUrl + avatarUrl, { headers: { cookie: anna.cookie } })).status, 404, "not in a shared group");
-  shareGroup("Family", luis.user, anna.user);
-  assert.equal((await fetch(s.baseUrl + avatarUrl, { headers: { cookie: anna.cookie } })).status, 200, "people in a shared group see it");
+  assert.equal((await fetch(s.baseUrl + avatarUrl, { headers: { cookie: anna.cookie } })).status, 200, "the crew sees it");
+  const fox = await s.account("fuchs", "hunted");
+  assert.equal((await fetch(s.baseUrl + avatarUrl, { headers: deviceHeaders("phone", fox.token) })).status, 404, "a player does not");
   assert.equal((await fetch(`${s.baseUrl}/avatars/${anna.user.id}`, { headers: { cookie: luis.cookie } })).status, 404, "anna has none");
 });
 

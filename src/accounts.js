@@ -11,6 +11,15 @@ export function inferDeviceType(name) {
 
 const USERNAME = /^[A-Za-z0-9_.-]{3,32}$/;
 
+// Jäger, Gejagte und die Crew. Only the crew (and the admin) opens the dashboard and sees everyone;
+// hunters and hunted send their position and get the alerts on their phones, they see nobody.
+export const ROLES = ["hunter", "hunted", "crew"];
+export const PLAYER_ROLES = ["hunter", "hunted"];
+
+const roleOf = (row) => (row.is_admin === 1 ? "crew" : ROLES.includes(row.role) ? row.role : "crew");
+export const isPlayer = (row) => !!row && PLAYER_ROLES.includes(roleOf(row));
+export const isCrew = (row) => !!row && roleOf(row) === "crew";
+
 function hashPassword(password) {
   const salt = crypto.randomBytes(16);
   const hash = crypto.scryptSync(password, salt, 64);
@@ -30,6 +39,8 @@ const hashToken = (token) => crypto.createHash("sha256").update(token).digest("h
 // Checked against when the user does not exist, so the answer time does not reveal usernames.
 const DUMMY_HASH = hashPassword("neopin-dummy");
 
+const invalid = (message) => Object.assign(new Error(message), { code: "invalid" });
+
 export const userCount = () => getDb().prepare("SELECT COUNT(*) AS n FROM users").get().n;
 
 // On a fresh database the server creates the admin itself and hands back the
@@ -38,7 +49,7 @@ export function ensureAdmin() {
   if (userCount() > 0) return null;
   const generated = !config.adminPassword;
   const password = config.adminPassword ?? crypto.randomBytes(12).toString("base64url");
-  const user = createUser({ username: config.adminUsername, password, displayName: "Admin" });
+  const user = createUser({ username: config.adminUsername, password, displayName: "Regie" });
   if (generated) getDb().prepare("UPDATE users SET must_change_password = 1 WHERE id = ?").run(user.id);
   return { username: user.username, password: generated ? password : null };
 }
@@ -53,64 +64,29 @@ export function publicUser(row) {
     mustChangePassword: row.must_change_password === 1,
     avatarUrl: row.avatar_b64 ? `/avatars/${row.id}?v=${row.avatar_version}` : null,
     primaryDeviceId: row.primary_device_id ?? null,
+    role: roleOf(row),
+    // When a hunted person was caught (ms), null while free.
+    caughtAt: row.caught_at ?? null,
   };
 }
 
-// "Until I turn it off" is stored as the latest date JavaScript knows.
-export const HIDDEN_FOREVER = 8_640_000_000_000_000;
-
-// Whether the account hides its devices from everyone else right now.
-export function isHidden(row, now = Date.now()) {
-  return !!row && row.hidden_until !== null && row.hidden_until !== undefined && Number(row.hidden_until) > now;
+export function setRole(userId, role) {
+  if (!ROLES.includes(role)) throw invalid("Unbekannte Rolle");
+  // Only the hunted can be caught: whoever changes role starts free.
+  getDb().prepare("UPDATE users SET caught_at = NULL WHERE id = ? AND role <> ?").run(userId, role);
+  getDb().prepare("UPDATE users SET role = ? WHERE id = ?").run(role, userId);
+  return getUser(userId);
 }
 
-// until: ms since the epoch, HIDDEN_FOREVER, or null to be seen again. Every stretch of hiding is
-// kept as a span, so a shared timeline can leave out where the person was meanwhile. A span that
-// is still running ends now; a new one runs until `until`.
-export function setHiddenUntil(userId, until, now = Date.now()) {
-  const db = getDb();
-  db.prepare("UPDATE users SET hidden_until = ? WHERE id = ?").run(until, userId);
-  db.prepare("UPDATE hidden_spans SET end_ms = ? WHERE user_id = ? AND end_ms > ? AND start <= ?").run(now, userId, now, now);
-  if (until !== null && until > now) db.prepare("INSERT INTO hidden_spans (user_id, start, end_ms) VALUES (?, ?, ?)").run(userId, now, until);
+// at: ms when caught, or null when free again.
+export function setCaught(userId, at) {
+  getDb().prepare("UPDATE users SET caught_at = ? WHERE id = ?").run(at, userId);
+  return getUser(userId);
 }
 
-// The spans of hiding that touch a time range, oldest first.
-export function hiddenSpans(userId, from, to) {
-  return getDb()
-    .prepare("SELECT start, end_ms FROM hidden_spans WHERE user_id = ? AND start < ? AND end_ms > ? ORDER BY start")
-    .all(userId, to, from)
-    .map((r) => ({ start: Number(r.start), end: Number(r.end_ms) }));
-}
-
-// Since when the spans are kept (ms): before that nobody knows who was invisible. 0 on a server
-// that kept them from its first fix.
-export function spansKeptSince() {
-  return Number(getDb().prepare("SELECT value FROM meta WHERE key = 'hidden_spans_since'").get()?.value ?? 0);
-}
-
-// Whether the account hid at `ts`: a fix taken then is nobody else's business.
-export function hiddenAt(userId, ts) {
-  return !!getDb().prepare("SELECT 1 FROM hidden_spans WHERE user_id = ? AND start <= ? AND end_ms > ?").get(userId, ts, ts);
-}
-
-// What the account itself sees about its hiding: until when, or null when visible.
-export function hiddenUntilOf(row, now = Date.now()) {
-  return isHidden(row, now) ? Number(row.hidden_until) : null;
-}
-
-// Whether the account went through the short tour of the app and of the dashboard.
-export const toursOf = (row) => ({ app: row.tour_app_at !== null, dashboard: row.tour_dashboard_at !== null });
-
-export function markTourSeen(userId, client) {
-  const column = client === "app" ? "tour_app_at" : "tour_dashboard_at";
-  getDb().prepare(`UPDATE users SET ${column} = COALESCE(${column}, ?) WHERE id = ?`).run(new Date().toISOString(), userId);
-}
-
-// A new server walks its admin through the first steps in the dashboard until they are done.
-export const setupDone = () => !!getDb().prepare("SELECT 1 FROM meta WHERE key = 'setup_done'").get();
-
-export function markSetupDone() {
-  getDb().prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('setup_done', ?)").run(new Date().toISOString());
+// Everybody free again, for a new take.
+export function resetCaught() {
+  getDb().prepare("UPDATE users SET caught_at = NULL").run();
 }
 
 // The device that stands for the account in lists, or null to let the clients pick.
@@ -126,38 +102,24 @@ export function getUserByName(username) {
   return getDb().prepare("SELECT * FROM users WHERE username = ?").get(username) ?? null;
 }
 
-// Accounts whose username or name starts with, or contains, the text. For invite suggestions.
-export function searchUsers(text, { excludeIds = [], limit = 8 } = {}) {
-  const needle = String(text ?? "").trim().toLowerCase().replace(/[%_]/g, "");
-  if (!needle) return [];
-  const rows = getDb()
-    .prepare(
-      `SELECT * FROM users WHERE (lower(username) LIKE ? OR lower(display_name) LIKE ?)
-       ORDER BY (lower(username) LIKE ? OR lower(display_name) LIKE ?) DESC, username COLLATE NOCASE LIMIT 50`
-    )
-    .all(`%${needle}%`, `%${needle}%`, `${needle}%`, `${needle}%`);
-  return rows.filter((r) => !excludeIds.includes(r.id)).slice(0, limit);
-}
-
 export function listUsers() {
   return getDb().prepare("SELECT * FROM users ORDER BY id").all();
 }
 
 // Returns the new user row, or throws an Error whose `code` is "invalid" or "taken".
-export function createUser({ username, password, displayName }) {
-  if (!USERNAME.test(username ?? "")) {
-    throw Object.assign(new Error("Username: 3 to 32 letters, digits, dot, dash or underscore"), { code: "invalid" });
-  }
+export function createUser({ username, password, displayName, role = "crew" }) {
+  if (!USERNAME.test(username ?? "")) throw invalid("Benutzername: 3 bis 32 Buchstaben, Ziffern, Punkt, Bindestrich oder Unterstrich");
   if (typeof password !== "string" || password.length < 8 || password.length > 256) {
-    throw Object.assign(new Error("The password needs at least 8 characters"), { code: "invalid" });
+    throw invalid("Das Passwort braucht mindestens 8 Zeichen");
   }
-  if (getUserByName(username)) throw Object.assign(new Error("Username already taken"), { code: "taken" });
+  if (!ROLES.includes(role)) throw invalid("Unbekannte Rolle");
+  if (getUserByName(username)) throw Object.assign(new Error("Benutzername ist schon vergeben"), { code: "taken" });
   const name = (displayName ?? "").trim().slice(0, 48) || username;
   // The first account runs the server: it may create and remove the others.
   const admin = userCount() === 0 ? 1 : 0;
   const result = getDb()
-    .prepare("INSERT INTO users (username, display_name, password_hash, is_admin, created_at) VALUES (?, ?, ?, ?, ?)")
-    .run(username, name, hashPassword(password), admin, new Date().toISOString());
+    .prepare("INSERT INTO users (username, display_name, password_hash, is_admin, role, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+    .run(username, name, hashPassword(password), admin, admin ? "crew" : role, new Date().toISOString());
   return getUser(Number(result.lastInsertRowid));
 }
 
@@ -165,16 +127,14 @@ export function createUser({ username, password, displayName }) {
 export function updateUser(userId, { username, displayName }) {
   const user = getUser(userId);
   if (typeof username === "string" && username !== user.username) {
-    if (!USERNAME.test(username)) {
-      throw Object.assign(new Error("Username: 3 to 32 letters, digits, dot, dash or underscore"), { code: "invalid" });
-    }
+    if (!USERNAME.test(username)) throw invalid("Benutzername: 3 bis 32 Buchstaben, Ziffern, Punkt, Bindestrich oder Unterstrich");
     const other = getUserByName(username);
-    if (other && other.id !== userId) throw Object.assign(new Error("Username already taken"), { code: "taken" });
+    if (other && other.id !== userId) throw Object.assign(new Error("Benutzername ist schon vergeben"), { code: "taken" });
     getDb().prepare("UPDATE users SET username = ? WHERE id = ?").run(username, userId);
   }
   if (typeof displayName === "string") {
     const name = displayName.trim().slice(0, 48);
-    if (!name) throw Object.assign(new Error("The name cannot be empty"), { code: "invalid" });
+    if (!name) throw invalid("Der Name darf nicht leer sein");
     getDb().prepare("UPDATE users SET display_name = ? WHERE id = ?").run(name, userId);
   }
   return getUser(userId);
@@ -259,8 +219,4 @@ export function avatarFor(userId) {
   const row = getDb().prepare("SELECT avatar_b64, avatar_type FROM users WHERE id = ?").get(userId);
   if (!row?.avatar_b64) return null;
   return { data: Buffer.from(row.avatar_b64, "base64"), type: row.avatar_type };
-}
-
-export function avatarUrlFor(userId) {
-  return publicUser(getUser(userId))?.avatarUrl ?? null;
 }
