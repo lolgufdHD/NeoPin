@@ -25,6 +25,8 @@ export class SocketClient {
   rejected = false;
   // What the server said it understands beyond the basics, from its login reply.
   features: string[] = [];
+  // The server's whole login reply, with "me" (role, caught) on the Regie server.
+  hello: Message | null = null;
 
   private socket: WebSocket | null = null;
   private credentials: Credentials | null = null;
@@ -174,6 +176,7 @@ export class SocketClient {
         if ("successful" in data) {
           if (data.successful) {
             this.features = Array.isArray(data.features) ? data.features.filter((f: unknown) => typeof f === "string") : [];
+            this.hello = data;
             this.retries = 0;
             this.everConnected = true;
             this.setConnected(true);

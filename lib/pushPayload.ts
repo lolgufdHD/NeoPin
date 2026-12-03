@@ -1,16 +1,12 @@
-// What a push message means for the app. Kept free of native modules so it can be tested.
-import type { ReviewPeriod } from "@/lib/api";
-import { reviewTarget } from "@/lib/review";
+// What a push message, or an alert over the socket, means for the app. Kept free of native modules
+// so it can be tested.
+
+// A big alert from the Regie: "Lena wurde gefasst", or a message. kind is "caught", "released" or "message".
+export type Alert = { id: string; kind: string; title: string; body: string; at: number };
 
 export type PushAction =
   | { type: "requestLocation"; from: string; id: string | null }
-  | { type: "groupInvite" }
-  | { type: "inviteUsed" }
-  // Someone arrived at or left a place. FCM data values are strings, the id is read back as a number.
-  | { type: "placeAlert"; userId: number | null }
-  | { type: "findRequest"; session: string; from: string }
-  // "Your week: 84 km": opens the review of that period. date is a day in it, null for the last finished one.
-  | { type: "review"; period: ReviewPeriod; date: string | null };
+  | { type: "alert"; alert: Alert };
 
 function asObject(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
@@ -27,7 +23,7 @@ function parseJson(value: unknown): Record<string, unknown> | null {
 
 // The data of a push shows up in different places. FCM data keys arrive flat in `data` (Android task and
 // notification content), the Expo style keeps a JSON string in `dataString`, and the task payload of a
-// tapped notification wraps the same content in notification.request.content. Newer messages may name
+// tapped notification wraps the same content in notification.request.content. Newer messages name
 // their type with the short key `t`.
 const typed = (value: Record<string, unknown> | null | undefined): boolean =>
   !!value && (typeof value.type === "string" || typeof value.t === "string");
@@ -46,21 +42,29 @@ export function dataOf(input: unknown): Record<string, unknown> | null {
   return typed(holder) ? holder : null;
 }
 
+const text = (value: unknown) => (typeof value === "string" ? value : typeof value === "number" ? String(value) : "");
+
+// An alert from the socket ({ type: "alert", … }) or from FCM ({ t: "alert", … }, every value a string).
+export function parseAlert(data: Record<string, unknown> | null | undefined): Alert | null {
+  if (!data || (data.type !== "alert" && data.t !== "alert")) return null;
+  const id = text(data.id);
+  if (!id) return null;
+  const at = Number(data.at);
+  return {
+    id,
+    kind: text(data.kind) || "message",
+    title: text(data.title) || "Nachricht der Regie",
+    body: text(data.body),
+    at: Number.isFinite(at) && at > 0 ? at : Date.now(),
+  };
+}
+
 export function parsePushAction(input: unknown): PushAction | null {
   const data = dataOf(input);
   if (!data) return null;
-  if (data.type === "groupInvite") return { type: "groupInvite" };
-  if (data.type === "inviteUsed") return { type: "inviteUsed" };
-  if (data.type === "arrived" || data.type === "left") {
-    const userId = Number(data.userId);
-    return { type: "placeAlert", userId: data.userId !== undefined && Number.isInteger(userId) ? userId : null };
-  }
-  if (data.type === "findRequest") {
-    const session = typeof data.session === "string" ? data.session : "";
-    return { type: "findRequest", session, from: typeof data.from === "string" ? data.from : "" };
-  }
-  if (data.type === "review") return { type: "review", ...reviewTarget(data) };
-  if (data.type === "requestLocation") {
+  const alert = parseAlert(data);
+  if (alert) return { type: "alert", alert };
+  if (data.type === "requestLocation" || data.t === "requestLocation") {
     const from = typeof data.from === "string" && data.from ? data.from : "";
     return { type: "requestLocation", from, id: typeof data.id === "string" && data.id ? data.id : null };
   }
@@ -80,8 +84,9 @@ export function needsRegistration(stored: StoredPush | null, current: StoredPush
   );
 }
 
-// A wake-up can reach the app twice (task and foreground listener), the second one is dropped.
-export function createDedupe(limit = 20) {
+// A wake-up or an alert can reach the app twice (socket, task and foreground listener), the second
+// one is dropped.
+export function createDedupe(limit = 50) {
   const seen: string[] = [];
   return (id: string | null): boolean => {
     if (!id) return true;

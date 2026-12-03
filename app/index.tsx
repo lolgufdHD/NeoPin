@@ -51,15 +51,15 @@ export default function Index() {
       }
       try {
         if (!socket.connected) await connect(creds.serverIp, creds.deviceId, creds.token);
-        if (active) router.replace("/map");
+        if (active) router.replace("/status");
       } catch (error: any) {
         // A refused token already sent the user back to the login.
         if (!active || socket.rejected) return;
         router.replace({
           pathname: "/error",
           params: {
-            error: "Connection failed",
-            description: error?.message || "Unable to reach the server.",
+            error: "Keine Verbindung",
+            description: error?.message || "Der Server ist nicht erreichbar.",
             icon: "wifi-off",
           },
         });
@@ -77,7 +77,7 @@ export default function Index() {
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.surface }]}>
       {showIntro ? (
-        <StartScreen ready={introDone} leave="fade" tagline="Your devices. Your server." onHidden={finishIntro} />
+        <StartScreen ready={introDone} leave="fade" tagline="Live-Standorte für die Regie." onHidden={finishIntro} />
       ) : (
         <StartScreen ready={false} />
       )}

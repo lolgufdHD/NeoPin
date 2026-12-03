@@ -29,8 +29,8 @@ export default function ErrorScreen() {
   const [server, setServer] = useState("");
 
   const icon = (first(params.icon) || "wifi-off") as IconName;
-  const title = first(params.error) || "Connection failed";
-  const description = first(params.description) || "Unable to reach the server.";
+  const title = first(params.error) || "Keine Verbindung";
+  const description = first(params.description) || "Der Server ist nicht erreichbar.";
 
   useEffect(() => {
     readCredentials()
@@ -50,16 +50,16 @@ export default function ErrorScreen() {
     try {
       const creds = await readCredentials();
       if (!creds) {
-        setFailure("You are logged out.");
+        setFailure("Du bist abgemeldet.");
         setRetrying(false);
         return;
       }
       await connect(creds.serverIp, creds.deviceId, creds.token);
-      router.replace("/map");
+      router.replace("/status");
     } catch (error: any) {
       // A refused token already sent the user back to the login.
       if (socket.rejected) return;
-      setFailure(error?.message || "Still no answer from the server.");
+      setFailure(error?.message || "Der Server antwortet immer noch nicht.");
       setRetrying(false);
     }
   };
@@ -100,7 +100,7 @@ export default function ErrorScreen() {
           ) : (
             <>
               <MaterialIcons name="refresh" size={20} color={colors.onSecondary} />
-              <Text style={[styles.buttonText, { color: colors.onSecondary }]}>Try again</Text>
+              <Text style={[styles.buttonText, { color: colors.onSecondary }]}>Erneut versuchen</Text>
             </>
           )}
         </Pressable>
@@ -111,7 +111,7 @@ export default function ErrorScreen() {
           accessibilityRole="button"
         >
           <MaterialIcons name="logout" size={19} color={colors.primary} />
-          <Text style={[styles.buttonText, { color: colors.primary }]}>Log out</Text>
+          <Text style={[styles.buttonText, { color: colors.primary }]}>Abmelden</Text>
         </Pressable>
         <Text style={[styles.hint, { color: colors.muted }]}>
           Check that the phone is online and the server is running. Logging out lets you pick another server.

@@ -4,29 +4,27 @@ import { logEvent } from "@/lib/diagnostics";
 import { registerHandlers } from "@/handlers/WebSocket";
 import { readCredentials } from "@/lib/credentials";
 import { sendHeldFixes } from "@/lib/fixes";
-import { holdFindRequest } from "@/lib/findInbox";
-import { loadSettings, onSettingsChange } from "@/lib/settings";
+import { setMe } from "@/lib/me";
+import { loadSettings } from "@/lib/settings";
 
 export { readCredentials };
 export type { StoredCredentials } from "@/lib/credentials";
 
-// One socket for the whole app. The UI, the Android foreground service and the
-// iOS location task all share this instance, so the server only ever sees a
-// single connection per device.
-// The login carries the report interval, so the saved preset has to be loaded first.
-// The diagnostics log of preview builds starts with the first module that needs the socket.
+// One socket for the whole app. The UI and the Android foreground service share this instance,
+// so the server only ever sees a single connection per device.
+// The login carries the report interval, so the settings have to be loaded first.
 installDiagnostics();
 
 export const socket = new SocketClient(loadSettings);
 socket.onTrace((event, detail) => logEvent("socket", { event, ...detail }));
 registerHandlers(socket);
-socket.onMessage(holdFindRequest);
-// Fixes the background task could not deliver go out as soon as the socket is back.
 socket.onStatus((connected) => {
-  if (connected) sendHeldFixes(socket).catch(() => {});
+  if (!connected) return;
+  // The login reply says who this phone is in the game: role, caught or not.
+  setMe(socket.hello?.me);
+  // Fixes the background task could not deliver go out as soon as the socket is back.
+  sendHeldFixes(socket).catch(() => {});
 });
-// A changed preset changes the interval, the server learns it with a fresh login.
-onSettingsChange(() => socket.relogin());
 
 export async function connectWithStoredCredentials(): Promise<boolean> {
   const creds = await readCredentials();

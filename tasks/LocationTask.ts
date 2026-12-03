@@ -9,6 +9,7 @@ import type { Message } from "@/lib/SocketClient";
 import { reportInterval } from "@/lib/reportInterval";
 import { loadSettings } from "@/lib/settings";
 import { socket, readCredentials, type StoredCredentials } from "@/lib/socket";
+import { noteSent } from "@/lib/lastFix";
 
 export const LOCATION_TASK = "neopin-background-location";
 
@@ -41,6 +42,7 @@ export async function reportFixes(fixes: Fix[], source: FixSource = "background"
     const first = firstTimeLive(latest);
     logReport(source, older, latest, first ? "live" : "dup", socket.features);
     reportMessages(older, first ? live : null, socket.features).forEach((msg) => socket.emit(msg));
+    if (first) noteSent(latest.accuracy, source === "push" ? "push" : "background");
     return;
   }
 
@@ -52,6 +54,7 @@ export async function reportFixes(fixes: Fix[], source: FixSource = "background"
   try {
     await pushOnce(creds, (features) => {
       logReport(source, older, latest, "live", features);
+      noteSent(latest.accuracy, source === "push" ? "push" : "background");
       return reportMessages(older, live, features);
     });
   } catch (err: any) {
@@ -141,8 +144,8 @@ export async function startBackgroundLocation(options: BackgroundOptions): Promi
     showsBackgroundLocationIndicator: true,
     activityType: Location.ActivityType.Other,
     foregroundService: {
-      notificationTitle: "NeoPin is sharing your location",
-      notificationBody: "Connected to your server",
+      notificationTitle: "NeoPin sendet deinen Standort",
+      notificationBody: "Die Regie sieht, wo du bist. Bitte nicht beenden.",
       notificationColor: "#d3171e",
       killServiceOnDestroy: false,
     },

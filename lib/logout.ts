@@ -5,6 +5,7 @@ import { stopBackgroundLocation } from "@/tasks/LocationTask";
 import { resetServerBattery } from "@/lib/battery";
 import { clearHeldFixes } from "@/lib/fixes";
 import { stopPush } from "@/lib/push";
+import { clearMe } from "@/lib/me";
 
 // Closes the socket, stops everything that would reconnect it in the
 // background and forgets the stored login. With remote the server drops the
@@ -12,6 +13,7 @@ import { stopPush } from "@/lib/push";
 export async function logout({ remote = true }: { remote?: boolean } = {}) {
   const creds = remote ? await readCredentials() : null;
   socket.close();
+  clearMe();
   resetServerBattery();
   await Promise.all([
     stopBackgroundLocation().catch(() => {}),

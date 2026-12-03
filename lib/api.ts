@@ -756,3 +756,22 @@ export async function getReviewNotifications(auth: DeviceAuth): Promise<boolean 
 export async function setReviewNotifications(auth: DeviceAuth, enabled: boolean): Promise<void> {
   await noContent(await request(api(auth, "/me/review-notifications"), jsonInit(auth, "PUT", { enabled })));
 }
+
+// Where and how a phone confirms an alert of the Regie: shown ("received") or closed by the person ("seen").
+export type AlertAckState = "received" | "seen";
+
+export function alertAckUrl(auth: DeviceAuth, alertId: string): string {
+  return `${httpBase(auth.serverIp)}/api/alerts/${encodeURIComponent(alertId)}/ack`;
+}
+
+export async function ackAlertRequest(auth: DeviceAuth, alertId: string, state: AlertAckState): Promise<void> {
+  const response = await request(alertAckUrl(auth, alertId), {
+    method: "POST",
+    headers: { ...deviceHeaders(auth), "Content-Type": "application/json" },
+    body: JSON.stringify({ state }),
+  });
+  // 404: the server forgot it (restart, too old). Nothing left to confirm.
+  if (!response.ok && response.status !== 404) {
+    throw new ApiError(await problemText(response, defaultProblem(response.status)), response.status);
+  }
+}

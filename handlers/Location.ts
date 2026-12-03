@@ -3,6 +3,7 @@ import type { Message } from "@/lib/SocketClient";
 import { readBattery, serverTakesBattery, watchBattery } from "@/lib/battery";
 import { distanceM, firstTimeLive, toFix, type Fix } from "@/lib/fixes";
 import { logBattery, logFix } from "@/lib/diagnostics";
+import { noteSent } from "@/lib/lastFix";
 
 type Emitter = { emit: (msg: Message) => void };
 
@@ -39,6 +40,7 @@ export function startPositionReporting(target: Emitter, options: ReportingOption
     // Reporting may have stopped while the battery was read, a logout for example.
     if (cancelled) return;
     target.emit({ type: "updatePosition", ...fix, ...(battery && { battery }) });
+    noteSent(fix.accuracy, "live");
   };
 
   const fresh = (fix: Fix) => {

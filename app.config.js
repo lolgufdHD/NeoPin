@@ -19,23 +19,19 @@ export default {
     newArchEnabled: true,
     ios: {
       bundleIdentifier: "de.vensin.neopin",
-      // Signs the app and the widget extension in targets/widgets. Xcode shows the team id under
-      // Signing & Capabilities; EAS Build brings its own.
+      // iOS is not part of the Regie version: the phones on a shoot are Android.
       appleTeamId: process.env.APPLE_TEAM_ID,
       supportsTablet: true,
       infoPlist: {
         NSAppTransportSecurity: {
           NSAllowsArbitraryLoads: true,
         },
-        // The search on the lock screen, see modules/neopin-live.
-        NSSupportsLiveActivities: true,
-        NSBluetoothAlwaysUsageDescription: "NeoPin uses Bluetooth to tell how close a person you are finding is.",
         NSLocationWhenInUseUsageDescription:
-          "This app needs your location to display the map correctly.",
+          "Die Regie sieht deinen Standort während des Drehs.",
         NSLocationAlwaysUsageDescription:
-          "NeoPin shares your location with your own server while the app is in the background.",
+          "NeoPin sendet deinen Standort auch im Hintergrund an den Regie-Server.",
         NSLocationAlwaysAndWhenInUseUsageDescription:
-          "NeoPin shares your location with your own server while the app is in the background.",
+          "NeoPin sendet deinen Standort auch im Hintergrund an den Regie-Server.",
         UIBackgroundModes: ["location"],
       },
     },
@@ -54,9 +50,10 @@ export default {
         "FOREGROUND_SERVICE_LOCATION",
         "POST_NOTIFICATIONS",
         "WAKE_LOCK",
-        "BLUETOOTH_SCAN",
-        "BLUETOOTH_ADVERTISE",
-        "BLUETOOTH_CONNECT",
+        "VIBRATE",
+        "RECEIVE_BOOT_COMPLETED",
+        "USE_FULL_SCREEN_INTENT",
+        "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
       ],
       softwareKeyboardLayoutMode: "pan",
       ...(googleServicesFile && { googleServicesFile }),
@@ -68,7 +65,6 @@ export default {
     },
     plugins: [
       "expo-router",
-      "@bacons/apple-targets",
       "expo-font",
       "expo-status-bar",
       [
@@ -77,14 +73,6 @@ export default {
           icon: "./assets/images/notification-icon.png",
           color: "#d3171e",
           defaultChannel: "default",
-        },
-      ],
-      [
-        "expo-image-picker",
-        {
-          photosPermission: "NeoPin uses the photo you pick as your profile picture on your own server.",
-          cameraPermission: false,
-          microphonePermission: false,
         },
       ],
       [
@@ -115,14 +103,14 @@ export default {
       router: {
         origin: false,
       },
-      eas: {
-        projectId: "1808f5ce-26ec-43c7-90fd-cfe81987c07b",
-      },
+      // Your own EAS project, if you build with EAS: `eas init` writes its id here.
+      ...(process.env.EAS_PROJECT_ID && { eas: { projectId: process.env.EAS_PROJECT_ID } }),
     },
-    owner: "vensin",
     runtimeVersion: "1.1.0",
+    // No over-the-air updates: the original NeoPin's update channel would replace this version.
     updates: {
-      url: "https://u.expo.dev/1808f5ce-26ec-43c7-90fd-cfe81987c07b",
+      enabled: false,
+      checkAutomatically: "NEVER",
     },
   },
 };

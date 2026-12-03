@@ -177,3 +177,7 @@ expo-env.d.ts
 
 # Firebase config for push, see README
 google-services.json
+
+# Build-Ausgaben der lokalen Expo-Module
+/modules/*/android/build/
+/modules/*/android/.cxx/
