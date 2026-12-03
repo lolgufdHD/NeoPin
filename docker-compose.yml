@@ -1,8 +1,10 @@
 services:
   neopin:
-    # Baut das Image aus diesem Checkout (die Regie-Version). Das Image auf ghcr.io/vxnsin ist das
-    # ursprüngliche NeoPin ohne Rollen und Export, also nicht verwenden.
-    build: .
+    # Das Image baut die GitHub Action bei jedem Push auf regie-server. Das Image auf ghcr.io/vxnsin
+    # ist das ursprüngliche NeoPin ohne Rollen und Export, also nicht verwenden.
+    # Selbst bauen statt laden: "image" auskommentieren und "build: ." einkommentieren.
+    image: ghcr.io/lolgufdhd/neopin-regie-server:latest
+    # build: .
     ports:
       - "3012:3012"
     environment:

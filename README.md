@@ -51,11 +51,15 @@ Dann **`http://<server-ip>:3012`** öffnen und als Admin anmelden. Im Kontomenü
 ### Docker
 
 ```bash
-docker compose up -d --build
+docker compose up -d
 docker compose logs neopin
 ```
 
-[`docker-compose.yml`](docker-compose.yml) baut das Image aus diesem Ordner. Das Image `ghcr.io/vxnsin/neopin-server` ist das ursprüngliche NeoPin ohne Rollen und Export, also nicht verwenden. `docker compose logs neopin` zeigt das generierte Admin-Passwort einmal. Alles Wichtige liegt im Volume unter `/app/data`.
+[`docker-compose.yml`](docker-compose.yml) lädt das Image `ghcr.io/lolgufdhd/neopin-regie-server:latest`. Die GitHub Action [`docker.yml`](.github/workflows/docker.yml) testet den Server und baut es bei jedem Push auf `regie-server` für amd64 und arm64; ein Tag `regie-v1.2.3` bekommt zusätzlich den Image-Tag `1.2.3`. Aktualisieren mit `docker compose pull && docker compose up -d`. Wer selbst bauen will, stellt in der Compose-Datei auf `build: .` um.
+
+Das Image `ghcr.io/vxnsin/neopin-server` ist das ursprüngliche NeoPin ohne Rollen und Export, also nicht verwenden. `docker compose logs neopin` zeigt das generierte Admin-Passwort einmal. Alles Wichtige liegt im Volume unter `/app/data`.
+
+Die Android-App baut die Action `apk.yml` auf dem Branch `regie`, die aktuelle APK liegt immer unter **Releases › app-latest**.
 
 ## Im Internet
 
