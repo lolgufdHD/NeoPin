@@ -100,7 +100,7 @@ const Login = () => {
     >
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Image source={require("@/assets/images/logo.png")} style={styles.logo} />
-        <Text style={[styles.title, { color: colors.primary }]}>NeoPin</Text>
+        <Text style={[styles.title, { color: colors.primary }]}>CNC Tracking</Text>
         <Text style={[styles.lead, { color: colors.muted }]}>
           {step === "server" ? "Adresse des Regie-Servers eingeben." : "Mit dem Konto anmelden, das du von der Regie bekommen hast."}
         </Text>

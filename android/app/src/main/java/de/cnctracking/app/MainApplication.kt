@@ -1,4 +1,4 @@
-package de.vensin.neopin
+package de.cnctracking.app
 
 import android.app.Application
 import android.content.res.Configuration

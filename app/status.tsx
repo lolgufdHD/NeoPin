@@ -102,7 +102,7 @@ async function readChecks(): Promise<Check[]> {
   checks.push({
     key: "service",
     label: "Standortdienst läuft",
-    hint: "Die Benachrichtigung „NeoPin sendet deinen Standort“ muss da sein.",
+    hint: "Die Benachrichtigung „CNC Tracking sendet deinen Standort“ muss da sein.",
     ok: running,
   });
   return checks;
@@ -197,7 +197,7 @@ export default function Status() {
       <View style={styles.header}>
         <Image source={require("@/assets/images/logo.png")} style={styles.logo} />
         <View style={{ flex: 1 }}>
-          <Text style={[styles.brand, { color: colors.primary }]}>NeoPin</Text>
+          <Text style={[styles.brand, { color: colors.primary }]}>CNC Tracking</Text>
           <Text style={[styles.server, { color: colors.muted }]} numberOfLines={1}>
             {server || "…"}
           </Text>

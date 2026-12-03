@@ -9,7 +9,7 @@ const googleServicesFile = [process.env.GOOGLE_SERVICES_JSON, "./google-services
 
 export default {
   expo: {
-    name: "NeoPin",
+    name: "CNC Tracking",
     slug: "neopin",
     version: "1.12.0",
     orientation: "portrait",
@@ -18,7 +18,7 @@ export default {
     userInterfaceStyle: "automatic",
     newArchEnabled: true,
     ios: {
-      bundleIdentifier: "de.vensin.neopin",
+      bundleIdentifier: "de.cnctracking.app",
       // iOS is not part of the Regie version: the phones on a shoot are Android.
       appleTeamId: process.env.APPLE_TEAM_ID,
       supportsTablet: true,
@@ -29,14 +29,14 @@ export default {
         NSLocationWhenInUseUsageDescription:
           "Die Regie sieht deinen Standort während des Drehs.",
         NSLocationAlwaysUsageDescription:
-          "NeoPin sendet deinen Standort auch im Hintergrund an den Regie-Server.",
+          "CNC Tracking sendet deinen Standort auch im Hintergrund an den Regie-Server.",
         NSLocationAlwaysAndWhenInUseUsageDescription:
-          "NeoPin sendet deinen Standort auch im Hintergrund an den Regie-Server.",
+          "CNC Tracking sendet deinen Standort auch im Hintergrund an den Regie-Server.",
         UIBackgroundModes: ["location"],
       },
     },
     android: {
-      package: "de.vensin.neopin",
+      package: "de.cnctracking.app",
       versionCode: 10,
       adaptiveIcon: {
         foregroundImage: "./assets/images/adaptive-icon.png",

@@ -1,6 +1,6 @@
 {
   "platforms": ["android"],
   "android": {
-    "modules": ["de.vensin.neopin.alerts.AlertsModule"]
+    "modules": ["de.cnctracking.app.alerts.AlertsModule"]
   }
 }

@@ -129,7 +129,7 @@ export default function StartScreen({ ready, leave = "dock", tagline, onHidden }
           { opacity: Animated.multiply(word, gone), transform: [{ translateY: word.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] },
         ]}
       >
-        <Animated.Text style={[styles.word, { color: colors.primary }]}>NeoPin</Animated.Text>
+        <Animated.Text style={[styles.word, { color: colors.primary }]}>CNC Tracking</Animated.Text>
         {tagline ? <Animated.Text style={[styles.tagline, { color: colors.muted }]}>{tagline}</Animated.Text> : null}
         {slow ? (
           <View style={[styles.track, { backgroundColor: colors.subtle }]}>

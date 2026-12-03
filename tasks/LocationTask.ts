@@ -144,7 +144,7 @@ export async function startBackgroundLocation(options: BackgroundOptions): Promi
     showsBackgroundLocationIndicator: true,
     activityType: Location.ActivityType.Other,
     foregroundService: {
-      notificationTitle: "NeoPin sendet deinen Standort",
+      notificationTitle: "CNC Tracking sendet deinen Standort",
       notificationBody: "Die Regie sieht, wo du bist. Bitte nicht beenden.",
       notificationColor: "#d3171e",
       killServiceOnDestroy: false,

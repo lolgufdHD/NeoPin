@@ -100,13 +100,14 @@ android {
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
-    namespace 'de.vensin.neopin'
+    namespace 'de.cnctracking.app'
     defaultConfig {
-        applicationId 'de.vensin.neopin'
+        applicationId 'de.cnctracking.app'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 10
-        versionName "1.12.0"
+        // The APK workflow passes its run number, so every build installs over the one before.
+        versionCode((findProperty('neopinVersionCode') ?: '10').toInteger())
+        versionName(findProperty('neopinVersionName') ?: "1.12.0")
 
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
     }
@@ -117,15 +118,24 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        // Own key for release builds, from the environment (the APK workflow fills it from secrets).
+        // Without it, release builds are signed with the debug key above.
+        def keystore = System.getenv('NEOPIN_KEYSTORE')
+        if (keystore && file(keystore).exists()) {
+            release {
+                storeFile file(keystore)
+                storePassword System.getenv('NEOPIN_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('NEOPIN_KEY_ALIAS')
+                keyPassword System.getenv('NEOPIN_KEY_PASSWORD') ?: System.getenv('NEOPIN_KEYSTORE_PASSWORD')
+            }
+        }
     }
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.findByName('release') ?: signingConfigs.debug
             def enableShrinkResources = findProperty('android.enableShrinkResourcesInReleaseBuilds') ?: 'false'
             shrinkResources enableShrinkResources.toBoolean()
             minifyEnabled enableMinifyInReleaseBuilds

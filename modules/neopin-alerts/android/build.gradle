@@ -3,11 +3,11 @@ plugins {
   id 'expo-module-gradle-plugin'
 }
 
-group = 'de.vensin.neopin'
+group = 'de.cnctracking.app'
 version = '1.0.0'
 
 android {
-  namespace "de.vensin.neopin.alerts"
+  namespace "de.cnctracking.app.alerts"
   defaultConfig {
     versionCode 1
     versionName '1.0.0'

@@ -43,13 +43,29 @@ Die App hat eigene native Teile (`modules/neopin-alerts` für das Vollbild-Pop-u
 
 Over-the-air-Updates sind abgeschaltet: Der Update-Kanal des ursprünglichen NeoPin würde diese Version sonst überschreiben. Jede Änderung braucht einen neuen Build.
 
-Der Ordner `android/` ist mit eingecheckt. Nach Änderungen an `app.config.js` (Berechtigungen, Paketname) `npx expo prebuild --platform android --clean` ausführen.
+Der Ordner `android/` ist mit eingecheckt. Nach Änderungen an `app.config.js` (Berechtigungen, Paketname) `npx expo prebuild --platform android --clean` ausführen. Danach in `android/app/build.gradle` die Versionsnummer aus `neopinVersionCode` und den Release-Schlüssel aus `NEOPIN_KEYSTORE` wieder eintragen, sonst fehlen sie dem automatischen Build.
+
+### APK automatisch (GitHub Actions)
+
+Die Action [`apk.yml`](.github/workflows/apk.yml) baut bei jedem Push auf `regie` eine Release-APK (arm64 und armv7) und legt sie als Release **app-latest** ab, immer unter demselben Link:
+
+`https://github.com/<owner>/<repo>/releases/download/app-latest/NeoPin-Regie.apk`
+
+Die Versionsnummer zählt mit jedem Build hoch, neue APKs lassen sich also über die alte installieren. Secrets unter **Settings › Secrets and variables › Actions**, alle optional:
+
+| Secret | |
+|:--|:--|
+| `GOOGLE_SERVICES_JSON` | Inhalt der `google-services.json`. Ohne sie keine Pop-ups im Hintergrund |
+| `ANDROID_KEYSTORE_BASE64` | Eigener Signaturschlüssel (`.jks`, base64). Ohne ihn signiert der Debug-Schlüssel aus dem Repo |
+| `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | Zum eigenen Schlüssel |
+
+Den Schlüssel nicht mehr wechseln, sobald Handys die App haben: Android installiert eine APK mit anderem Schlüssel nicht über die alte.
 
 ## Push (Firebase)
 
 Ohne Push kommen Pop-ups nur, solange die App verbunden ist. Mit Push auch dann, wenn Android sie schlafen gelegt hat.
 
-1. In der [Firebase-Konsole](https://console.firebase.google.com) ein Projekt anlegen und eine Android-App mit dem Paketnamen aus `app.config.js` (`de.vensin.neopin`, gern ändern) hinzufügen.
+1. In der [Firebase-Konsole](https://console.firebase.google.com) ein Projekt anlegen und eine Android-App mit dem Paketnamen aus `app.config.js` (`de.cnctracking.app`) hinzufügen.
 2. `google-services.json` herunterladen und in den Projektordner legen (bleibt aus git draußen) oder als EAS-Datei-Secret `GOOGLE_SERVICES_JSON` hinterlegen.
 3. Dem Server den Dienstkonto-Schlüssel desselben Projekts geben (siehe README im Branch `Server`).
 4. Neu bauen.

@@ -1,4 +1,4 @@
-package de.vensin.neopin.alerts
+package de.cnctracking.app.alerts
 
 import android.app.NotificationChannel
 import android.app.NotificationManager

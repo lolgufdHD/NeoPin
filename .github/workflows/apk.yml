@@ -1,0 +1,104 @@
+name: Android APK
+
+# Baut bei jedem Push auf "regie" die Android-App als APK und legt sie als Release "app-latest" ab:
+# https://github.com/<owner>/<repo>/releases/download/app-latest/NeoPin-Regie.apk
+#
+# Secrets (Settings → Secrets and variables → Actions), alle optional:
+#   GOOGLE_SERVICES_JSON       Inhalt der google-services.json aus Firebase. Ohne sie gibt es keine
+#                              Push-Pop-ups im Hintergrund.
+#   ANDROID_KEYSTORE_BASE64    Eigener Signaturschlüssel (.jks, base64). Ohne ihn wird mit dem
+#                              Debug-Schlüssel aus dem Repo signiert; das reicht zum Verteilen als APK.
+#   ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+#                              Passwörter und Alias zum Schlüssel.
+# Den Schlüssel nach den ersten installierten Handys nicht mehr wechseln: Android installiert eine
+# APK mit anderem Schlüssel nicht über die alte.
+
+on:
+  push:
+    branches: [regie]
+    paths-ignore: ["**/*.md"]
+  workflow_dispatch:
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx jest --ci
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Firebase-Datei
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+            echo "google-services.json gesetzt"
+          else
+            echo "::warning::Secret GOOGLE_SERVICES_JSON fehlt: die APK hat keine Push-Pop-ups im Hintergrund."
+          fi
+
+      - name: Signaturschlüssel
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "NEOPIN_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          else
+            echo "Kein eigener Schlüssel, signiert wird mit dem Debug-Schlüssel."
+          fi
+
+      - name: APK bauen
+        working-directory: android
+        env:
+          NEOPIN_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          NEOPIN_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          NEOPIN_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          ./gradlew assembleRelease --no-daemon \
+            -PreactNativeArchitectures=arm64-v8a,armeabi-v7a \
+            -PneopinVersionCode=$((1000 + GITHUB_RUN_NUMBER)) \
+            -PneopinVersionName="regie-${GITHUB_RUN_NUMBER}"
+
+      - name: APK umbenennen
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release.apk dist/NeoPin-Regie.apk
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NeoPin-Regie-${{ github.run_number }}
+          path: dist/NeoPin-Regie.apk
+
+      # Ein festes Release "app-latest", das bei jedem Build ersetzt wird: immer derselbe Download-Link.
+      - name: Release app-latest
+        if: github.ref == 'refs/heads/regie'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete app-latest --yes --cleanup-tag || true
+          gh release create app-latest dist/NeoPin-Regie.apk \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "NeoPin Regie – App (Build ${GITHUB_RUN_NUMBER})" \
+            --notes "Automatisch gebaut aus ${GITHUB_SHA::7} auf regie. Auf dem Handy öffnen und installieren (Installation aus unbekannten Quellen erlauben)."

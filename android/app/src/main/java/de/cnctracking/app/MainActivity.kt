@@ -1,4 +1,4 @@
-package de.vensin.neopin
+package de.cnctracking.app
 import expo.modules.splashscreen.SplashScreenManager
 
 import android.os.Build

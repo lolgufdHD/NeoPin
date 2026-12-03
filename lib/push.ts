@@ -58,7 +58,7 @@ export function startPush(auth: DeviceAuth): () => void {
   let active = true;
 
   Notifications.setNotificationChannelAsync(CHANNEL_ID, {
-    name: "NeoPin",
+    name: "CNC Tracking",
     importance: Notifications.AndroidImportance.HIGH,
   }).catch(() => {});
 
