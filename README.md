@@ -104,6 +104,8 @@ Im Kontomenü **Export für After Effects**: Zeitraum (oder „Letzte 15 min“,
 | **GPX** | Ein Track pro Person, Ereignisse als Wegpunkte. Für Google Earth und GPS-Werkzeuge. |
 | **GeoJSON** | Eine Linie pro Person mit den Zeiten in den Eigenschaften, Ereignisse als Punkte. Für QGIS, Kepler.gl, Mapbox. |
 
+**Karte im Hintergrund** (nur beim AE-Skript): *Hell* oder *Dunkel* zeichnet im Browser genau den Ausschnitt der Komposition als Kartenbild (3840 × 2160, dieselbe Karte wie im Dashboard) und lädt eine ZIP mit Skript und Bild. Die ZIP entpacken und das Skript aus dem entpackten Ordner ausführen: Es legt das Bild als unterste, gesperrte Ebene „Karte“ passend unter die Wege, auch wenn oben im Skript eine andere Größe eingestellt ist. Dazu kommt eine Textebene „Kartenquelle“ mit „© OpenStreetMap-Mitwirkende · OpenFreeMap“: Die Lizenz von OpenStreetMap verlangt diese Angabe, wenn das Video gezeigt wird. Findet das Skript das Bild nicht neben sich, fragt es danach.
+
 **Punkt alle … s** dünnt aus (0 = jeder gespeicherte Punkt). **Zeitraffer** gilt für das AE-Skript: 10 heißt, 10 Sekunden echte Zeit sind 1 Sekunde in der Komposition. Eine Komposition darf höchstens 3 Stunden lang werden, bei längeren Zeiträumen Zeitraffer erhöhen.
 
 Der Server speichert Punkte höchstens alle 2 Sekunden und nur, wenn sich jemand mindestens 3 m bewegt hat (sonst alle 30 s einen), und keine Punkte mit einer Genauigkeit schlechter als 100 m.

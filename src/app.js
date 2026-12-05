@@ -993,6 +993,14 @@ export function createApp({ gracefulShutdown = true } = {}) {
             users: t.string().max(4000).optional(),
             interval: t.number().min(0).max(600).optional(),
             scale: t.number().min(0.01).max(3600).optional(),
+            // The background map the dashboard rendered for the AE script: its file name in the
+            // ZIP, light or dark, and the corners of the image.
+            mapFile: t.string().max(120).optional(),
+            mapTheme: t.enum(["light", "dark"]).optional(),
+            mapWest: t.number().min(-180).max(180).optional(),
+            mapEast: t.number().min(-180).max(180).optional(),
+            mapNorth: t.number().min(-90).max(90).optional(),
+            mapSouth: t.number().min(-90).max(90).optional(),
           }),
           response: { 400: t.problem(), 401: t.problem(), 403: t.problem() },
         },
@@ -1004,7 +1012,25 @@ export function createApp({ gracefulShutdown = true } = {}) {
             ? [...new Set(ctx.query.users.split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0))]
             : listUsers().filter(isPlayer).map((u) => u.id);
           const data = buildExport({ userIds: ids, from, to, intervalMs: (ctx.query.interval ?? 0) * 1000 });
-          const file = renderExport(data, format, { timeScale: ctx.query.scale ?? 1 });
+          const q = ctx.query;
+          let map = null;
+          if (q.mapFile !== undefined) {
+            if (!/^[\w.-]+\.png$/.test(q.mapFile)) throw problem(400, "bad-map", "Ungültiger Name für das Kartenbild");
+            const corners = [q.mapWest, q.mapEast, q.mapNorth, q.mapSouth];
+            if (corners.some((c) => c === undefined) || q.mapEast <= q.mapWest || q.mapNorth <= q.mapSouth) {
+              throw problem(400, "bad-map", "Die Ecken des Kartenbilds fehlen oder passen nicht");
+            }
+            map = {
+              file: q.mapFile,
+              dark: q.mapTheme === "dark",
+              west: q.mapWest,
+              east: q.mapEast,
+              north: q.mapNorth,
+              south: q.mapSouth,
+              credit: "© OpenStreetMap-Mitwirkende · OpenFreeMap",
+            };
+          }
+          const file = renderExport(data, format, { timeScale: q.scale ?? 1, map });
           console.log(chalk.cyan(`[i] ${chalk.whiteBright(crew.username)} hat ${format.toUpperCase()} exportiert (${data.people.length} Personen).`));
           return reply(200, Buffer.from(file.body, "utf8"), {
             "content-type": file.type,

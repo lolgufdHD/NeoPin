@@ -241,3 +241,38 @@ test("the page names its styles and scripts with the build, so no cache keeps ol
   // The map library from the CDN keeps its own URL, its integrity hash depends on it.
   assert.match(html, /src="https:\/\/unpkg\.com\/maplibre-gl@[^"?]+\.js"/);
 });
+
+test("the AE export takes a background map rendered by the dashboard", async () => {
+  const regie = await s.account("regie");
+  const hunter = await s.account("jaeger", "hunter");
+  const phone = await s.device("jaeger", "phone", hunter.token);
+  const start = Date.now() - 60_000;
+  phone.send({
+    type: "positionBatch",
+    points: [
+      { latitude: 52.5, longitude: 13.4, recordedAt: start },
+      { latitude: 52.51, longitude: 13.42, recordedAt: start + 10_000 },
+    ],
+  });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const headers = { cookie: regie.cookie };
+  const range = `from=${start - 1000}&to=${Date.now()}`;
+
+  // The JSON names the area of the composition, 16:9 around the path.
+  const { frame } = await (await fetch(`${s.baseUrl}/api/export?format=json&${range}`, { headers })).json();
+  assert.equal(frame.width, 1920);
+  assert.ok(frame.west < 13.4 && frame.east > 13.42 && frame.south < 52.5 && frame.north > 52.51);
+  const mercY = (lat) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
+  const aspect = (((frame.east - frame.west) * Math.PI) / 180) / (mercY(frame.north) - mercY(frame.south));
+  assert.ok(Math.abs(aspect - 1920 / 1080) < 1e-6);
+
+  const map = `mapFile=karte.png&mapTheme=dark&mapWest=${frame.west}&mapEast=${frame.east}&mapNorth=${frame.north}&mapSouth=${frame.south}`;
+  const jsx = await (await fetch(`${s.baseUrl}/api/export?format=jsx&${range}&${map}`, { headers })).text();
+  assert.match(jsx, /"map":\{"file":"karte.png","dark":true/);
+  assert.match(jsx, /mapLayer\.name = "Karte"/);
+  const plain = await (await fetch(`${s.baseUrl}/api/export?format=jsx&${range}`, { headers })).text();
+  assert.match(plain, /"map":null/);
+
+  const bad = await fetch(`${s.baseUrl}/api/export?format=jsx&${range}&mapFile=../x.png&mapWest=1&mapEast=2&mapNorth=2&mapSouth=1`, { headers });
+  assert.equal(bad.status, 400);
+});

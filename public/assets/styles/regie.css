@@ -912,3 +912,17 @@ body.is-timeline .maplibregl-ctrl-bottom-right {
     left: auto;
   }
 }
+
+/* In a button while the export draws the map. */
+.spinner--small {
+  width: 16px;
+  height: 16px;
+  border-width: 2px;
+  border-color: rgba(255, 255, 255, 0.35);
+  border-top-color: currentColor;
+}
+
+[data-map][hidden],
+[data-map-hint][hidden] {
+  display: none;
+}

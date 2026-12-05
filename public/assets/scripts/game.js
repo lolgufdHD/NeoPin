@@ -628,6 +628,14 @@ async function showExport() {
         <select class="select" name="format">${EXPORT_CHOICES.map(([value, label]) => `<option value="${value}">${label}</option>`).join("")}</select>
       </label>
       <p class="hint" data-format-hint></p>
+      <label class="field-label" data-map>Karte im Hintergrund
+        <select class="select" name="map">
+          <option value="none">Keine</option>
+          <option value="light"${window.neopinTheme.get() === "light" ? " selected" : ""}>Hell</option>
+          <option value="dark"${window.neopinTheme.get() === "dark" ? " selected" : ""}>Dunkel</option>
+        </select>
+      </label>
+      <p class="hint" data-map-hint>Lädt eine ZIP mit dem Skript und dem Kartenbild (3840 × 2160). Entpacken, dann das Skript in After Effects ausführen: Die Karte liegt als unterste Ebene „Karte“ genau unter den Wegen.</p>
       <div class="export__range">
         <label class="field-label">Punkt alle
           <span class="input-unit"><input class="select" name="interval" type="number" min="0" max="600" step="1" value="0" /><span>s</span></span>
@@ -644,11 +652,17 @@ async function showExport() {
   const error = form.querySelector(".form-error");
   const hint = form.querySelector("[data-format-hint]");
   const scaleField = form.querySelector("[data-scale]");
+  const mapField = form.querySelector("[data-map]");
+  const mapHint = form.querySelector("[data-map-hint]");
   const syncFormat = () => {
+    const jsx = form.format.value === "jsx";
     hint.textContent = EXPORT_CHOICES.find(([value]) => value === form.format.value)?.[2] ?? "";
-    scaleField.hidden = form.format.value !== "jsx";
+    scaleField.hidden = !jsx;
+    mapField.hidden = !jsx;
+    mapHint.hidden = !jsx || form.map.value === "none";
   };
   form.format.addEventListener("change", syncFormat);
+  form.map.addEventListener("change", syncFormat);
   syncFormat();
   form.addEventListener("click", (event) => {
     const chip = event.target.closest("[data-span]");
@@ -676,27 +690,72 @@ async function showExport() {
     const scale = Number(form.scale.value);
     if (form.format.value === "jsx" && scale > 0 && scale !== 1) params.set("scale", String(scale));
     const submit = form.querySelector("[type=submit]");
+    const label = submit.innerHTML;
+    const busy = (text) => (submit.innerHTML = `<span class="spinner spinner--small"></span>${esc(text)}`);
     submit.disabled = true;
     error.textContent = "";
     try {
-      const response = await fetch(`/api/export?${params}`);
-      if (response.status === 401) return (window.location.href = "/login");
-      if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || "Der Export ist fehlgeschlagen.");
-      const blob = await response.blob();
-      const name = /filename="([^"]+)"/.exec(response.headers.get("content-disposition") ?? "")?.[1] ?? `neopin.${form.format.value}`;
-      const url = URL.createObjectURL(blob);
-      const link = Object.assign(document.createElement("a"), { href: url, download: name });
-      document.body.append(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 10_000);
-      toast(`${name} heruntergeladen.`);
+      const theme = form.format.value === "jsx" ? form.map.value : "none";
+      if (theme === "none") {
+        const { blob, name } = await fetchExport(params, `neopin.${form.format.value}`);
+        saveBlob(blob, name);
+        toast(`${name} heruntergeladen.`);
+        return;
+      }
+      // With the map: the area of the composition from the JSON, rendered by the dashboard's map,
+      // then the script that places the image, both in one ZIP.
+      busy("Karte wird gezeichnet…");
+      const jsonParams = new URLSearchParams(params);
+      jsonParams.set("format", "json");
+      jsonParams.delete("scale");
+      const { blob: jsonBlob } = await fetchExport(jsonParams, "neopin.json");
+      const { frame } = JSON.parse(await jsonBlob.text());
+      if (!frame) throw new Error("In diesem Zeitraum gibt es keine Positionen.");
+      const image = await renderAeMap(frame, theme);
+      busy("ZIP wird gepackt…");
+      const mapFile = `karte-${theme === "dark" ? "dunkel" : "hell"}.png`;
+      params.set("mapFile", mapFile);
+      params.set("mapTheme", theme);
+      params.set("mapWest", String(image.west));
+      params.set("mapEast", String(image.east));
+      params.set("mapNorth", String(image.north));
+      params.set("mapSouth", String(image.south));
+      const script = await fetchExport(params, "neopin.jsx");
+      const zip = aeZip([
+        { name: script.name, bytes: new Uint8Array(await script.blob.arrayBuffer()) },
+        { name: mapFile, bytes: new Uint8Array(await image.blob.arrayBuffer()) },
+      ]);
+      const name = script.name.replace(/\.jsx$/, "") + ".zip";
+      saveBlob(zip, name);
+      toast(`${name} heruntergeladen. Erst entpacken, dann das Skript ausführen.`);
     } catch (failure) {
-      error.textContent = failure.message;
+      if (failure.message !== "signed-out") error.textContent = failure.message;
     } finally {
+      submit.innerHTML = label;
       submit.disabled = false;
     }
   });
+}
+
+// One export file from the server, with the name it gives it.
+async function fetchExport(params, fallbackName) {
+  const response = await fetch(`/api/export?${params}`);
+  if (response.status === 401) {
+    window.location.href = "/login";
+    throw new Error("signed-out");
+  }
+  if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || "Der Export ist fehlgeschlagen.");
+  const name = /filename="([^"]+)"/.exec(response.headers.get("content-disposition") ?? "")?.[1] ?? fallbackName;
+  return { blob: await response.blob(), name };
+}
+
+function saveBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const link = Object.assign(document.createElement("a"), { href: url, download: name });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 document.getElementById("openExport").addEventListener("click", () => {

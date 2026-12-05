@@ -57,7 +57,38 @@ export function buildExport({ userIds, from, to, intervalMs = 0 }) {
   const events = listEvents({ from, to, limit: 10_000 })
     .filter((e) => e.userId === null || wanted.has(e.userId) || wanted.has(e.otherId))
     .reverse();
-  return { title: title(from), from, to, bounds: boundsOf(people), people, events };
+  const bounds = boundsOf(people);
+  return { title: title(from), from, to, bounds, frame: frameOf(bounds), people, events };
+}
+
+// The area the After Effects composition shows with the script's default size and margin, in
+// Web Mercator like the script. The dashboard renders the background map for exactly this area.
+export const FRAME = { width: 1920, height: 1080, margin: 0.08 };
+const mercX = (lon) => (lon + 180) / 360;
+const mercY = (lat) => {
+  const s = Math.sin((lat * Math.PI) / 180);
+  return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI);
+};
+const unmercY = (y) => (180 / Math.PI) * Math.atan(Math.sinh(Math.PI - 2 * Math.PI * y));
+
+export function frameOf(bounds, { width, height, margin } = FRAME) {
+  if (!bounds) return null;
+  const x0 = mercX(bounds.west);
+  const y0 = mercY(bounds.north);
+  const w = Math.max(mercX(bounds.east) - x0, 1e-9);
+  const h = Math.max(mercY(bounds.south) - y0, 1e-9);
+  const edge = Math.min(width, height) * margin;
+  const scale = Math.min((width - 2 * edge) / w, (height - 2 * edge) / h);
+  const offX = (width - w * scale) / 2;
+  const offY = (height - h * scale) / 2;
+  return {
+    width,
+    height,
+    west: (x0 - offX / scale) * 360 - 180,
+    east: (x0 + (width - offX) / scale) * 360 - 180,
+    north: unmercY(y0 - offY / scale),
+    south: unmercY(y0 + (height - offY) / scale),
+  };
 }
 
 // The time view in the dashboard: which devices reported in a range, and their paths.
@@ -234,7 +265,8 @@ function toGeoJson(data) {
 // ExtendScript is ES3: the data goes in as a literal, everything outside ASCII escaped.
 const literal = (value) => JSON.stringify(value).replace(/[\u007f-￿]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 
-function toJsx(data, { timeScale = 1 } = {}) {
+// map: the background image the dashboard rendered, { file, west, east, north, south }, or null.
+function toJsx(data, { timeScale = 1, map = null } = {}) {
   const payload = {
     title: data.title,
     from: data.from,
@@ -244,6 +276,7 @@ function toJsx(data, { timeScale = 1 } = {}) {
       .filter((p) => p.points.length)
       .map((p) => ({ name: p.name, role: p.roleLabel, color: rgb(p.color), points: p.points.map(([ts, lat, lon]) => [ts, lat, lon]) })),
     events: data.events.map((e) => ({ ts: e.ts, text: eventText(e), person: e.userName })),
+    map,
   };
   // A byte order mark, so After Effects reads the umlauts in the comments and messages right.
   return `﻿${JSX_TEMPLATE.replace("__TIME_SCALE__", String(timeScale)).replace("__DATA__", () => literal(payload))}`;
@@ -266,6 +299,8 @@ const JSX_TEMPLATE = `// NeoPin -> After Effects
 //
 // Die Karte ist Web-Mercator (wie Google Maps, OpenStreetMap und GEOlayers). Die Ecken der
 // Komposition stehen im Kommentar der Komposition, damit lässt sich ein Kartenbild ausrichten.
+// Kam das Skript mit Karte (ZIP aus dem Dashboard), liegt das Kartenbild neben dieser Datei: das
+// Skript legt es als unterste Ebene "Karte" passend unter die Wege. Erst die ZIP entpacken.
 
 (function () {
   // ---- Einstellungen: hier anpassen, dann das Skript ausführen ----
@@ -426,6 +461,38 @@ const JSX_TEMPLATE = `// NeoPin -> After Effects
       label.property("ADBE Text Properties").property("ADBE Text Document").setValue(doc);
       label.parent = dot;
       label.property("ADBE Transform Group").property("ADBE Position").setValue([0, -DOT_SIZE]);
+    }
+  }
+
+  // The background map: the image from the ZIP, next to this script, placed by its corners.
+  if (DATA.map) {
+    var mapFile = new File(File($.fileName).parent.fsName + "/" + DATA.map.file);
+    if (!mapFile.exists) mapFile = File.openDialog("Kartenbild " + DATA.map.file + " auswählen (lag in der ZIP neben dem Skript)");
+    if (mapFile && mapFile.exists) {
+      var footage = app.project.importFile(new ImportOptions(mapFile));
+      var mapLayer = comp.layers.add(footage);
+      mapLayer.name = "Karte";
+      var left = offX + (mercX(DATA.map.west) - x0) * scale;
+      var right = offX + (mercX(DATA.map.east) - x0) * scale;
+      var top = offY + (mercY(DATA.map.north) - y0) * scale;
+      var bottom = offY + (mercY(DATA.map.south) - y0) * scale;
+      var mapTransform = mapLayer.property("ADBE Transform Group");
+      mapTransform.property("ADBE Anchor Point").setValue([footage.width / 2, footage.height / 2]);
+      mapTransform.property("ADBE Position").setValue([(left + right) / 2, (top + bottom) / 2]);
+      mapTransform.property("ADBE Scale").setValue([((right - left) / footage.width) * 100, ((bottom - top) / footage.height) * 100]);
+      mapLayer.moveToEnd();
+      mapLayer.locked = true;
+
+      // OpenStreetMap wants its name next to the map wherever the video is shown.
+      var credit = comp.layers.addText(DATA.map.credit);
+      credit.name = "Kartenquelle";
+      var creditDoc = credit.property("ADBE Text Properties").property("ADBE Text Document").value;
+      creditDoc.fontSize = 18;
+      creditDoc.fillColor = DATA.map.dark ? [0.75, 0.78, 0.84] : [0.3, 0.33, 0.4];
+      creditDoc.applyStroke = false;
+      creditDoc.justification = ParagraphJustification.RIGHT_JUSTIFY;
+      credit.property("ADBE Text Properties").property("ADBE Text Document").setValue(creditDoc);
+      credit.property("ADBE Transform Group").property("ADBE Position").setValue([COMP_WIDTH - 24, COMP_HEIGHT - 20]);
     }
   }
 
