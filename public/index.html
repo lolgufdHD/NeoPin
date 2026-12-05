@@ -71,14 +71,17 @@
           <span class="hud-stat__value"><span id="freeCount">0</span><small>/<span id="huntedCount">0</span></small></span>
           <span class="hud-stat__label">frei</span>
         </div>
-        <button class="hud-tile hud-bell" id="timeButton" type="button" aria-label="Zeitansicht" title="Zeitansicht: Wege in der Zeit zurückverfolgen" aria-pressed="false">
-          <svg class="icon"><use href="#i-clock" /></svg>
+        <button class="hud-tile hud-bell hud-bell--labeled" id="timeButton" type="button" title="Wege in der Zeit zurückverfolgen" aria-pressed="false">
+          <svg class="icon" aria-hidden="true"><use href="#i-clock" /></svg>
+          <span class="hud-bell__label">Zeitstrahl</span>
         </button>
-        <button class="hud-tile hud-bell" id="messageButton" type="button" aria-label="Nachricht an die Handys" title="Nachricht an die Handys">
-          <svg class="icon"><use href="#i-message" /></svg>
+        <button class="hud-tile hud-bell hud-bell--labeled" id="messageButton" type="button" title="Nachricht an die Handys">
+          <svg class="icon" aria-hidden="true"><use href="#i-message" /></svg>
+          <span class="hud-bell__label">Nachricht</span>
         </button>
-        <button class="hud-tile hud-bell" id="bellButton" type="button" aria-label="Ereignisse" title="Ereignisse" aria-pressed="false">
-          <svg class="icon"><use href="#i-bell" /></svg>
+        <button class="hud-tile hud-bell hud-bell--labeled" id="bellButton" type="button" title="Ereignisse" aria-pressed="false">
+          <svg class="icon" aria-hidden="true"><use href="#i-bell" /></svg>
+          <span class="hud-bell__label">Ereignisse</span>
           <span class="bell-badge" id="bellBadge" hidden>0</span>
         </button>
         <div class="hud-account-wrap" id="accountWrap">
@@ -168,9 +171,9 @@
     </section>
 
     <!-- Time view: the chosen devices and their paths at the moment the slider points to. -->
-    <section class="timeview" id="timeview" aria-label="Zeitansicht" hidden>
+    <section class="timeview" id="timeview" aria-label="Zeitstrahl" hidden>
       <div class="timeview__bar">
-        <strong class="timeview__title">Zeitansicht</strong>
+        <strong class="timeview__title">Zeitstrahl</strong>
         <div class="tv-picker" id="tvPicker">
           <button class="select tv-picker__button" id="tvPickerButton" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="tvPickerMenu">
             <span class="tv-picker__dots" id="tvPickerDots" aria-hidden="true"></span>
@@ -188,7 +191,7 @@
           <button class="icon-btn" id="tvReload" type="button" aria-label="Neu laden, bis jetzt" title="Neu laden, bis jetzt">
             <svg class="icon"><use href="#i-refresh" /></svg>
           </button>
-          <button class="icon-btn" id="tvClose" type="button" aria-label="Zeitansicht schließen" title="Zurück zur Live-Karte">
+          <button class="icon-btn" id="tvClose" type="button" aria-label="Zeitstrahl schließen" title="Zurück zur Live-Karte">
             <svg class="icon"><use href="#i-close" /></svg>
           </button>
         </span>

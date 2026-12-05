@@ -871,3 +871,44 @@ body.is-timeline .maplibregl-ctrl-bottom-right {
 .check span.tv-picker__swatch {
   flex: 0 0 12px;
 }
+
+/* HUD buttons with their name next to the icon. Phones keep the icon only, the row is full there. */
+.hud-bell--labeled {
+  gap: 8px;
+  width: auto;
+  padding: 0 16px 0 14px;
+}
+
+.hud-bell__label {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.hud-bell--labeled .bell-badge {
+  top: 4px;
+  right: auto;
+  left: 26px;
+}
+
+@media (max-width: 1023px) {
+  .hud-bell--labeled {
+    width: 48px;
+    padding: 0;
+  }
+
+  .hud-bell__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .hud-bell--labeled .bell-badge {
+    top: 6px;
+    right: 5px;
+    left: auto;
+  }
+}
