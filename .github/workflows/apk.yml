@@ -1,6 +1,6 @@
 name: Android APK
 
-# Baut bei jedem Push auf "regie" die Android-App als APK und legt sie als Release "app-latest" ab:
+# Baut bei jedem Push auf "App" die Android-App als APK und legt sie als Release "app-latest" ab:
 # https://github.com/<owner>/<repo>/releases/download/app-latest/NeoPin-Regie.apk
 #
 # Secrets (Settings → Secrets and variables → Actions), alle optional:
@@ -15,7 +15,7 @@ name: Android APK
 
 on:
   push:
-    branches: [regie]
+    branches: [App]
     paths-ignore: ["**/*.md"]
   workflow_dispatch:
 
@@ -92,7 +92,7 @@ jobs:
 
       # Ein festes Release "app-latest", das bei jedem Build ersetzt wird: immer derselbe Download-Link.
       - name: Release app-latest
-        if: github.ref == 'refs/heads/regie'
+        if: github.ref == 'refs/heads/App'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -101,4 +101,4 @@ jobs:
             --target "$GITHUB_SHA" \
             --prerelease \
             --title "NeoPin Regie – App (Build ${GITHUB_RUN_NUMBER})" \
-            --notes "Automatisch gebaut aus ${GITHUB_SHA::7} auf regie. Auf dem Handy öffnen und installieren (Installation aus unbekannten Quellen erlauben)."
+            --notes "Automatisch gebaut aus ${GITHUB_SHA::7} auf App. Auf dem Handy öffnen und installieren (Installation aus unbekannten Quellen erlauben)."
