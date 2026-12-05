@@ -1,11 +1,11 @@
 name: Docker
 
-# Testet den Server und baut bei jedem Push auf "regie-server" das Docker-Image. Es landet als Package
+# Testet den Server und baut bei jedem Push auf "Server" das Docker-Image. Es landet als Package
 # im Repo: ghcr.io/<owner>/neopin-regie-server (Tags: latest, sha-<commit>, bei Tag regie-v1.2.3 auch 1.2.3).
 
 on:
   push:
-    branches: [regie-server]
+    branches: [Server]
     tags: ["regie-v*"]
     paths-ignore: ["**/*.md"]
   workflow_dispatch:
@@ -45,7 +45,7 @@ jobs:
         with:
           images: ${{ env.IMAGE }}
           tags: |
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/regie-server' }}
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/Server' }}
             type=sha,format=short
             type=match,pattern=regie-v(.*),group=1
           labels: |
