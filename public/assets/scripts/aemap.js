@@ -1,8 +1,9 @@
 // The background map for the After Effects export: the area of the composition rendered as an
 // image with the dashboard's own map, light or dark, and a ZIP that carries it with the script.
 
-// Pixels per pixel of the composition: 2 gives a 3840×2160 image, sharp when zooming in in AE.
-const AE_MAP_PIXEL_RATIO = 2;
+// Pixels per pixel of the composition: 2 gives a 3840×2160 image, 4 one of 7680×4320, sharp
+// when zooming in four times in AE.
+const AE_MAP_PIXEL_RATIOS = { "4k": 2, "8k": 4 };
 // A single spot would ask for an absurd zoom; closer than this the tiles hold nothing new anyway.
 const AE_MAP_MAX_ZOOM = 18;
 const AE_MAP_TIMEOUT_MS = 45_000;
@@ -14,9 +15,17 @@ const aeMercY = (lat) => {
 };
 const aeUnmercY = (y) => (180 / Math.PI) * Math.atan(Math.sinh(Math.PI - 2 * Math.PI * y));
 
-// Renders frame ({ width, height, west, east, north, south }) and resolves with the PNG and the
-// corners the image really shows, which the script places it by.
-async function renderAeMap(frame, theme) {
+// The largest canvas side this graphics card draws; MapLibre lowers the pixel ratio to fit it.
+function aeMaxCanvasSide() {
+  const gl = document.createElement("canvas").getContext("webgl2") ?? document.createElement("canvas").getContext("webgl");
+  const side = gl ? Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), gl.getParameter(gl.MAX_TEXTURE_SIZE)) : 4096;
+  gl?.getExtension("WEBGL_lose_context")?.loseContext();
+  return side;
+}
+
+// Renders frame ({ width, height, west, east, north, south }) and resolves with the PNG, its size
+// and the corners the image really shows, which the script places it by.
+async function renderAeMap(frame, theme, resolution = "4k") {
   const box = document.createElement("div");
   box.style.cssText = `position:fixed;top:0;left:${-frame.width - 200}px;width:${frame.width}px;height:${frame.height}px;pointer-events:none;`;
   document.body.append(box);
@@ -30,7 +39,8 @@ async function renderAeMap(frame, theme) {
     style: MAP_STYLES[theme],
     center,
     zoom,
-    pixelRatio: AE_MAP_PIXEL_RATIO,
+    pixelRatio: AE_MAP_PIXEL_RATIOS[resolution] ?? AE_MAP_PIXEL_RATIOS["4k"],
+    maxCanvasSize: [aeMaxCanvasSide(), aeMaxCanvasSide()],
     interactive: false,
     attributionControl: false,
     renderWorldCopies: false,
@@ -52,10 +62,11 @@ async function renderAeMap(frame, theme) {
       );
     });
     const bounds = mapView.getBounds();
+    const canvas = mapView.getCanvas();
     const blob = await new Promise((resolve, reject) =>
-      mapView.getCanvas().toBlob((b) => (b ? resolve(b) : reject(new Error("Das Kartenbild ließ sich nicht erzeugen."))), "image/png")
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Das Kartenbild ließ sich nicht erzeugen."))), "image/png")
     );
-    return { blob, west: bounds.getWest(), east: bounds.getEast(), north: bounds.getNorth(), south: bounds.getSouth() };
+    return { blob, width: canvas.width, height: canvas.height, west: bounds.getWest(), east: bounds.getEast(), north: bounds.getNorth(), south: bounds.getSouth() };
   } finally {
     mapView.remove();
     box.remove();

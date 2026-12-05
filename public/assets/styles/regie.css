@@ -923,6 +923,7 @@ body.is-timeline .maplibregl-ctrl-bottom-right {
 }
 
 [data-map][hidden],
-[data-map-hint][hidden] {
+[data-map-hint][hidden],
+[data-map-resolution][hidden] {
   display: none;
 }

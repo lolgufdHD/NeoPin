@@ -635,7 +635,13 @@ async function showExport() {
           <option value="dark"${window.neopinTheme.get() === "dark" ? " selected" : ""}>Dunkel</option>
         </select>
       </label>
-      <p class="hint" data-map-hint>Lädt eine ZIP mit dem Skript und dem Kartenbild (3840 × 2160). Entpacken, dann das Skript in After Effects ausführen: Die Karte liegt als unterste Ebene „Karte“ genau unter den Wegen.</p>
+      <label class="field-label" data-map-resolution>Auflösung der Karte
+        <select class="select" name="resolution">
+          <option value="4k">4K (3840 × 2160)</option>
+          <option value="8k">8K (7680 × 4320), schärfer beim Reinzoomen</option>
+        </select>
+      </label>
+      <p class="hint" data-map-hint>Lädt eine ZIP mit dem Skript und dem Kartenbild. Punkte, Namen und Wege sind Formebenen und bleiben bei jedem Zoom scharf, die Karte ist ein Bild: Für starkes Reinzoomen 8K wählen. Entpacken, dann das Skript in After Effects ausführen: Die Karte liegt als unterste Ebene „Karte“ genau unter den Wegen. Das Bild von Hand in eine 16:9-Komposition gezogen? Mit Strg+Alt+F (An Komposition anpassen) passt es genau.</p>
       <div class="export__range">
         <label class="field-label">Punkt alle
           <span class="input-unit"><input class="select" name="interval" type="number" min="0" max="600" step="1" value="0" /><span>s</span></span>
@@ -654,12 +660,14 @@ async function showExport() {
   const scaleField = form.querySelector("[data-scale]");
   const mapField = form.querySelector("[data-map]");
   const mapHint = form.querySelector("[data-map-hint]");
+  const resolutionField = form.querySelector("[data-map-resolution]");
   const syncFormat = () => {
     const jsx = form.format.value === "jsx";
     hint.textContent = EXPORT_CHOICES.find(([value]) => value === form.format.value)?.[2] ?? "";
     scaleField.hidden = !jsx;
     mapField.hidden = !jsx;
     mapHint.hidden = !jsx || form.map.value === "none";
+    resolutionField.hidden = mapHint.hidden;
   };
   form.format.addEventListener("change", syncFormat);
   form.map.addEventListener("change", syncFormat);
@@ -711,7 +719,7 @@ async function showExport() {
       const { blob: jsonBlob } = await fetchExport(jsonParams, "neopin.json");
       const { frame } = JSON.parse(await jsonBlob.text());
       if (!frame) throw new Error("In diesem Zeitraum gibt es keine Positionen.");
-      const image = await renderAeMap(frame, theme);
+      const image = await renderAeMap(frame, theme, form.resolution.value);
       busy("ZIP wird gepackt…");
       const mapFile = `karte-${theme === "dark" ? "dunkel" : "hell"}.png`;
       params.set("mapFile", mapFile);
