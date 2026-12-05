@@ -579,8 +579,13 @@ export function createApp({ gracefulShutdown = true } = {}) {
   app.register(sessionPlugin());
 
   // The two pages get their own routes, so "/" can send anyone without a session to the login.
+  // The page names its scripts and styles with this build's version, so a cache between here and
+  // the browser (a proxy, a CDN, an eager browser) can never pair a new page with old styles.
+  const assetVersion = (config.commit ?? Date.now().toString(36)).slice(0, 12);
+  const versioned = (html) =>
+    html.replace(/(["'])(\/assets\/(?:scripts|styles)\/[^"'?#]+\.(?:js|css))\1/g, `$1$2?v=${assetVersion}$1`);
   const page = async (name) =>
-    reply(200, await fs.readFile(path.join(publicDir, name)), {
+    reply(200, Buffer.from(versioned(await fs.readFile(path.join(publicDir, name), "utf8"))), {
       "content-type": "text/html; charset=utf-8",
       "cache-control": "no-cache",
     });

@@ -230,3 +230,14 @@ test("the time view lists the devices of a range and gives their paths", async (
   const player = await s.post("/api/timeline", { from: 0, to: Date.now(), devices: [] }, { authorization: `Bearer ${hunter.token}` });
   assert.ok(player.status === 401 || player.status === 403);
 });
+
+test("the page names its styles and scripts with the build, so no cache keeps old ones", async () => {
+  const regie = await s.account("regie");
+  const html = await (await fetch(`${s.baseUrl}/`, { headers: { cookie: regie.cookie } })).text();
+  const css = /href="(\/assets\/styles\/regie\.css\?v=[^"]+)"/.exec(html)?.[1];
+  const js = /src="(\/assets\/scripts\/timeview\.js\?v=[^"]+)"/.exec(html)?.[1];
+  assert.ok(css && js, "versioned asset URLs");
+  for (const url of [css, js]) assert.equal((await fetch(s.baseUrl + url)).status, 200);
+  // The map library from the CDN keeps its own URL, its integrity hash depends on it.
+  assert.match(html, /src="https:\/\/unpkg\.com\/maplibre-gl@[^"?]+\.js"/);
+});
