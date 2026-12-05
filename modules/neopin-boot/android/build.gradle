@@ -14,8 +14,24 @@ android {
   }
 }
 
+// The receiver wakes the background location task of these two again, see LocationRestart.kt.
+// The app ships them already, this only compiles against them. Expo links them as prebuilt AARs
+// from their local-maven-repo (then there is no Gradle project of that name), or as a project when
+// they are built from source.
+def expoPeers = [
+  ["expo-location", "expo.modules.location"],
+  ["expo-task-manager", "expo.modules.taskmanager"],
+]
+
 dependencies {
-  // The receiver wakes the background location task of these two again, see LocationRestart.kt.
-  implementation project(':expo-location')
-  implementation project(':expo-task-manager')
+  expoPeers.each { name, artifact ->
+    def peer = rootProject.findProject(":${name}")
+    if (peer != null) {
+      compileOnly peer
+    } else {
+      def manifest = new File(projectDir, "../../../node_modules/${name}/package.json")
+      def peerVersion = manifest.exists() ? new groovy.json.JsonSlurper().parse(manifest).version : "+"
+      compileOnly "host.exp.exponent:${artifact}:${peerVersion}"
+    }
+  }
 }
