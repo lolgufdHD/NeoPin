@@ -76,6 +76,16 @@ export function devicesBetween(userId, from, to) {
     .map((r) => ({ deviceId: r.device_id, count: Number(r.n) }));
 }
 
+// Every device of anyone that reported in a time range, with its fix count and first and last fix.
+export function allDevicesBetween(from, to) {
+  return getDb()
+    .prepare(
+      "SELECT user_id, device_id, COUNT(*) AS n, MIN(ts) AS first, MAX(ts) AS last FROM positions WHERE ts >= ? AND ts < ? GROUP BY user_id, device_id"
+    )
+    .all(from, to)
+    .map((r) => ({ userId: Number(r.user_id), deviceId: r.device_id, count: Number(r.n), first: Number(r.first), last: Number(r.last) }));
+}
+
 // The first and the last stored fix of anyone, null without any. For the export's time range.
 export function historyRange() {
   const row = getDb().prepare("SELECT MIN(ts) AS first, MAX(ts) AS last FROM positions").get();

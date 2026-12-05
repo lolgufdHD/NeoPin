@@ -495,3 +495,379 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Time view: a bar along the bottom with the device picker, the range and the time slider.
+   body.is-timeline (index.css) hides the live pins, clusters, popups and the people panel. */
+body.is-timeline .alarm {
+  display: none;
+}
+
+body.is-timeline .maplibregl-ctrl-bottom-right {
+  margin-bottom: var(--tv-height, 150px);
+}
+
+.hud-bell[aria-pressed="true"] {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.timeview {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 11;
+  display: grid;
+  gap: 6px;
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 12px 14px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  backdrop-filter: blur(18px) saturate(1.5);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5);
+}
+
+.timeview[hidden] {
+  display: none;
+}
+
+.timeview__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.timeview__title {
+  margin-right: 4px;
+  font-size: 16px;
+}
+
+.timeview__actions {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.tv-range {
+  width: auto;
+  min-width: 170px;
+}
+
+.tv-custom {
+  display: flex;
+  gap: 6px;
+}
+
+.tv-custom[hidden] {
+  display: none;
+}
+
+.tv-custom .select {
+  width: auto;
+}
+
+/* The picker: a button like a select, with a dot per chosen device, and a menu of checkboxes. */
+.tv-picker {
+  position: relative;
+  flex: 0 1 300px;
+  min-width: 200px;
+}
+
+.tv-picker__button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tv-picker__text {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tv-picker__dots {
+  display: flex;
+}
+
+.tv-picker__dots:empty {
+  display: none;
+}
+
+.tv-picker__dots span {
+  width: 12px;
+  height: 12px;
+  margin-right: -4px;
+  border: 2px solid var(--surface-2);
+  border-radius: 50%;
+}
+
+.tv-picker__chevron {
+  width: 16px;
+  height: 16px;
+  color: var(--text-muted);
+  transform: rotate(180deg);
+}
+
+.tv-picker__button[aria-expanded="true"] .tv-picker__chevron {
+  transform: none;
+}
+
+.tv-picker__menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  z-index: 2;
+  width: min(380px, calc(100vw - 40px));
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-solid);
+  box-shadow: var(--shadow-lg);
+}
+
+.tv-picker__menu[hidden] {
+  display: none;
+}
+
+.tv-picker__all {
+  display: flex;
+  gap: 6px;
+  padding: 2px 2px 8px;
+}
+
+.tv-picker__list {
+  max-height: min(340px, 50vh);
+}
+
+.tv-picker__swatch {
+  flex-shrink: 0;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+
+.check .tv-picker__name {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.tv-picker__name small {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tv-picker__empty {
+  margin: 6px;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+/* The slider with the time above its thumb. */
+.timeview__track {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.tv-play {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--brand);
+  color: var(--on-brand);
+}
+
+.tv-play:hover {
+  background: var(--brand-hover);
+  color: var(--on-brand);
+}
+
+.tv-play:disabled {
+  opacity: 0.4;
+}
+
+.tv-play .icon {
+  fill: currentColor;
+}
+
+.tv-play__pause,
+.tv-play[data-playing="true"] .tv-play__play {
+  display: none;
+}
+
+.tv-play[data-playing="true"] .tv-play__pause {
+  display: block;
+}
+
+.tv-slider {
+  position: relative;
+  flex: 1;
+  padding-top: 30px;
+}
+
+.tv-slider__time {
+  position: absolute;
+  top: 0;
+  padding: 2px 8px;
+  border-radius: 7px;
+  background: var(--text);
+  color: var(--surface-solid);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.tv-slider__time::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -4px;
+  border: 4px solid transparent;
+  border-bottom: 0;
+  border-top-color: var(--text);
+  transform: translateX(-50%);
+}
+
+.tv-slider__input {
+  width: 100%;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+
+.tv-slider__input:disabled {
+  cursor: default;
+}
+
+.tv-slider__ends {
+  display: flex;
+  justify-content: space-between;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tv-speed {
+  flex-shrink: 0;
+  width: auto;
+}
+
+.timeview__note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.timeview__note[hidden] {
+  display: none;
+}
+
+/* A device on the map at the slider's moment: a dot in its colour and its name. */
+.tv-pin {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.tv-pin__dot {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  overflow: hidden;
+  border: 3px solid var(--tv-color);
+  border-radius: 50%;
+  background: var(--tv-color);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.tv-pin__dot img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.tv-pin__label {
+  display: grid;
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: var(--surface-solid);
+  box-shadow: var(--shadow-md);
+  font-size: 12px;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.tv-pin__label span {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.tv-pin.is-stale .tv-pin__dot {
+  filter: grayscale(0.7);
+  opacity: 0.6;
+}
+
+@media (max-width: 767px) {
+  .timeview {
+    left: 8px;
+    right: 8px;
+    bottom: max(8px, env(safe-area-inset-bottom));
+    padding: 10px 10px 8px;
+    border-radius: 22px;
+  }
+
+  .timeview__title {
+    display: none;
+  }
+
+  .tv-picker {
+    flex: 1 1 100%;
+    order: 1;
+  }
+
+  .tv-range {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .tv-custom {
+    flex: 1 1 100%;
+    order: 2;
+  }
+
+  .tv-custom .select {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .tv-picker__menu {
+    width: 100%;
+  }
+}
+
+/* .check stretches its second span (the name in the export dialog); here that is the swatch. */
+.check span.tv-picker__swatch {
+  flex: 0 0 12px;
+}

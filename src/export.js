@@ -1,5 +1,5 @@
 import { getUser, publicUser } from "./accounts.js";
-import { devicesBetween, positionsBetween } from "./history.js";
+import { allDevicesBetween, devicesBetween, positionsBetween } from "./history.js";
 import { listEvents } from "./game.js";
 
 // The movement of a shoot as files: an After Effects script that builds the animation, and the
@@ -58,6 +58,50 @@ export function buildExport({ userIds, from, to, intervalMs = 0 }) {
     .filter((e) => e.userId === null || wanted.has(e.userId) || wanted.has(e.otherId))
     .reverse();
   return { title: title(from), from, to, bounds: boundsOf(people), people, events };
+}
+
+// The time view in the dashboard: which devices reported in a range, and their paths.
+
+const ROLE_ORDER = { hunted: 0, hunter: 1, crew: 2 };
+// A longer path is thinned to about this many points, more only slows the map down.
+export const TIMELINE_MAX_POINTS = 4_000;
+
+// Every device with fixes between from and to, players first, each with a colour of its own in the
+// palette of its owner's role.
+export function timelineDevices(from, to) {
+  const devices = [];
+  for (const row of allDevicesBetween(from, to)) {
+    const user = publicUser(getUser(row.userId));
+    if (!user) continue;
+    devices.push({ ...row, name: user.displayName, username: user.username, role: user.role, caughtAt: user.caughtAt });
+  }
+  devices.sort(
+    (a, b) =>
+      (ROLE_ORDER[a.role] ?? 3) - (ROLE_ORDER[b.role] ?? 3) ||
+      a.name.localeCompare(b.name, "de") ||
+      a.deviceId.localeCompare(b.deviceId, "de")
+  );
+  const counters = {};
+  return devices.map((d) => {
+    const palette = PALETTES[d.role] ?? PALETTES.crew;
+    const index = counters[d.role] ?? 0;
+    counters[d.role] = index + 1;
+    return { ...d, roleLabel: ROLE_LABELS[d.role] ?? d.role, color: palette[index % palette.length] };
+  });
+}
+
+// The paths of these devices ({ userId, deviceId }) between from and to, as [ms, lat, lon, accuracy].
+export function timelineTracks(devices, from, to) {
+  const intervalMs = Math.floor((to - from) / TIMELINE_MAX_POINTS);
+  return devices.map(({ userId, deviceId }) => {
+    let fixes = positionsBetween(userId, deviceId, from, to);
+    if (fixes.length > TIMELINE_MAX_POINTS) fixes = thin(fixes, intervalMs);
+    return {
+      userId,
+      deviceId,
+      points: fixes.map((p) => [p.ts, round(p.lat, 7), round(p.lon, 7), p.accuracy == null ? null : Math.round(p.accuracy)]),
+    };
+  });
 }
 
 const round = (value, digits) => Math.round(value * 10 ** digits) / 10 ** digits;

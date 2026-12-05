@@ -60,7 +60,7 @@ import {
   listEvents,
   saveGameSettings,
 } from "./game.js";
-import { EXPORT_FORMATS, buildExport, exportFileName, renderExport } from "./export.js";
+import { EXPORT_FORMATS, buildExport, exportFileName, renderExport, timelineDevices, timelineTracks } from "./export.js";
 import { RESTORE_MAX_BYTES, backupFile, downloadableBackup, listBackups, stageRestore } from "./backups.js";
 
 const CLOSE_POLICY = 4000;
@@ -1017,6 +1017,65 @@ export function createApp({ gracefulShutdown = true } = {}) {
           requireCrew(ctx);
           const range = historyRange();
           return { first: range?.first ?? null, last: range?.last ?? null };
+        }
+      );
+
+      // The time view: which devices reported between from and to (ms), for its picker.
+      const TimelineRange = t.object({ from: t.number().min(0), to: t.number().min(0) });
+      api.get(
+        "/timeline/devices",
+        {
+          query: TimelineRange,
+          response: {
+            200: t.array(
+              t.object({
+                userId: t.number(),
+                deviceId: t.string(),
+                name: t.string(),
+                username: t.string(),
+                role: Role,
+                roleLabel: t.string(),
+                caughtAt: t.number().nullable(),
+                color: t.string(),
+                count: t.number(),
+                first: t.number(),
+                last: t.number(),
+              })
+            ),
+            400: t.problem(),
+            401: t.problem(),
+            403: t.problem(),
+          },
+        },
+        (ctx) => {
+          requireCrew(ctx);
+          const { from, to } = ctx.query;
+          if (to <= from) throw problem(400, "bad-range", "Das Ende muss nach dem Anfang liegen");
+          return timelineDevices(from, to);
+        }
+      );
+
+      // ...and the paths of the chosen ones. A POST, device names may hold any character.
+      api.post(
+        "/timeline",
+        {
+          body: t.object({
+            from: t.number().min(0),
+            to: t.number().min(0),
+            devices: t.array(t.object({ userId: t.number(), deviceId: t.string().min(1).max(200) })).max(100),
+          }),
+          response: {
+            200: t.array(t.object({ userId: t.number(), deviceId: t.string(), points: t.array(t.array(t.number().nullable())) })),
+            400: t.problem(),
+            401: t.problem(),
+            403: t.problem(),
+          },
+        },
+        (ctx) => {
+          requireCrew(ctx);
+          const { from, to, devices } = ctx.body;
+          if (to <= from) throw problem(400, "bad-range", "Das Ende muss nach dem Anfang liegen");
+          return timelineTracks(devices, from, to);
         }
       );
 

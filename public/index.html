@@ -47,6 +47,9 @@
       <symbol id="i-handcuff" viewBox="0 0 24 24"><circle cx="7" cy="15" r="4.5" /><circle cx="17" cy="15" r="4.5" /><path d="M7 10.5V7a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v3.5" /></symbol>
       <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" /></symbol>
       <symbol id="i-volume" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5Z" /><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" /></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5-12-7.5Z" /></symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" /></symbol>
       <symbol id="i-volume-off" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5Z" /><path d="m22 9-6 6M16 9l6 6" /></symbol>
     </svg>
 
@@ -68,6 +71,9 @@
           <span class="hud-stat__value"><span id="freeCount">0</span><small>/<span id="huntedCount">0</span></small></span>
           <span class="hud-stat__label">frei</span>
         </div>
+        <button class="hud-tile hud-bell" id="timeButton" type="button" aria-label="Zeitansicht" title="Zeitansicht: Wege in der Zeit zurückverfolgen" aria-pressed="false">
+          <svg class="icon"><use href="#i-clock" /></svg>
+        </button>
         <button class="hud-tile hud-bell" id="messageButton" type="button" aria-label="Nachricht an die Handys" title="Nachricht an die Handys">
           <svg class="icon"><use href="#i-message" /></svg>
         </button>
@@ -161,6 +167,47 @@
       <div class="timeline__body" id="eventsBody"></div>
     </section>
 
+    <!-- Time view: the chosen devices and their paths at the moment the slider points to. -->
+    <section class="timeview" id="timeview" aria-label="Zeitansicht" hidden>
+      <div class="timeview__bar">
+        <strong class="timeview__title">Zeitansicht</strong>
+        <div class="tv-picker" id="tvPicker">
+          <button class="select tv-picker__button" id="tvPickerButton" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="tvPickerMenu">
+            <span class="tv-picker__dots" id="tvPickerDots" aria-hidden="true"></span>
+            <span class="tv-picker__text" id="tvPickerText">Geräte wählen</span>
+            <svg class="icon tv-picker__chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+          </button>
+          <div class="tv-picker__menu" id="tvPickerMenu" hidden></div>
+        </div>
+        <select class="select tv-range" id="tvRange" aria-label="Zeitraum"></select>
+        <div class="tv-custom" id="tvCustom" hidden>
+          <input class="select" id="tvFrom" type="datetime-local" aria-label="Von" />
+          <input class="select" id="tvTo" type="datetime-local" aria-label="Bis" />
+        </div>
+        <span class="timeview__actions">
+          <button class="icon-btn" id="tvReload" type="button" aria-label="Neu laden, bis jetzt" title="Neu laden, bis jetzt">
+            <svg class="icon"><use href="#i-refresh" /></svg>
+          </button>
+          <button class="icon-btn" id="tvClose" type="button" aria-label="Zeitansicht schließen" title="Zurück zur Live-Karte">
+            <svg class="icon"><use href="#i-close" /></svg>
+          </button>
+        </span>
+      </div>
+      <div class="timeview__track">
+        <button class="icon-btn tv-play" id="tvPlay" type="button" aria-label="Abspielen" title="Abspielen">
+          <svg class="icon tv-play__play"><use href="#i-play" /></svg>
+          <svg class="icon tv-play__pause"><use href="#i-pause" /></svg>
+        </button>
+        <div class="tv-slider">
+          <output class="tv-slider__time" id="tvTime" for="tvSlider">–</output>
+          <input class="tv-slider__input" id="tvSlider" type="range" min="0" max="1" step="1000" value="0" aria-label="Zeitpunkt" />
+          <div class="tv-slider__ends"><span id="tvStart"></span><span id="tvEnd"></span></div>
+        </div>
+        <select class="select tv-speed" id="tvSpeed" aria-label="Abspielgeschwindigkeit" title="Abspielgeschwindigkeit"></select>
+      </div>
+      <p class="timeview__note" id="tvNote" hidden></p>
+    </section>
+
     <div class="modal" id="modal" hidden>
       <div class="modal__card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
         <div class="modal__head">
@@ -186,5 +233,6 @@
     <script src="/assets/scripts/crop.js"></script>
     <script src="/assets/scripts/backups.js"></script>
     <script src="/assets/scripts/game.js"></script>
+    <script src="/assets/scripts/timeview.js"></script>
   </body>
 </html>

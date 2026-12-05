@@ -177,3 +177,56 @@ test("the export gives the tracks in every format", async () => {
   assert.equal(geo.features[0].geometry.type, "LineString");
   assert.equal(geo.features[0].geometry.coordinates.length, 3);
 });
+
+test("the time view lists the devices of a range and gives their paths", async () => {
+  const regie = await s.account("regie");
+  const hunter = await s.account("jaeger", "hunter");
+  const hunted = await s.account("fuchs", "hunted");
+  const start = Date.now() - 60_000;
+  const send = async (name, token, lat) => {
+    const phone = await s.device(name, "phone", token);
+    phone.send({
+      type: "positionBatch",
+      points: [0, 10_000, 20_000].map((dt, i) => ({ latitude: lat + i / 1000, longitude: 13.4, recordedAt: start + dt })),
+    });
+  };
+  await send("jaeger", hunter.token, 52.5);
+  await send("fuchs", hunted.token, 52.6);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const headers = { cookie: regie.cookie };
+  const range = `from=${start - 1000}&to=${Date.now()}`;
+
+  const devices = await (await fetch(`${s.baseUrl}/api/timeline/devices?${range}`, { headers })).json();
+  // Players only (the crew sent nothing), the hunted first, each in a colour of its own.
+  assert.deepEqual(
+    devices.map((d) => [d.name, d.deviceId, d.role, d.count]),
+    [
+      ["fuchs", "phone", "hunted", 3],
+      ["jaeger", "phone", "hunter", 3],
+    ]
+  );
+  assert.notEqual(devices[0].color, devices[1].color);
+
+  const res = await s.post(
+    "/api/timeline",
+    { from: start - 1000, to: Date.now(), devices: [{ userId: devices[1].userId, deviceId: "phone" }] },
+    headers
+  );
+  assert.equal(res.status, 200);
+  const [track] = await res.json();
+  assert.equal(track.deviceId, "phone");
+  assert.deepEqual(
+    track.points.map((p) => [p[0], p[1]]),
+    [
+      [start, 52.5],
+      [start + 10_000, 52.501],
+      [start + 20_000, 52.502],
+    ]
+  );
+
+  const bad = await fetch(`${s.baseUrl}/api/timeline/devices?from=${start}&to=${start}`, { headers });
+  assert.equal(bad.status, 400);
+  // Players have no business here.
+  const player = await s.post("/api/timeline", { from: 0, to: Date.now(), devices: [] }, { authorization: `Bearer ${hunter.token}` });
+  assert.ok(player.status === 401 || player.status === 403);
+});
