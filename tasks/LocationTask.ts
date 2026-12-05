@@ -10,6 +10,7 @@ import { reportInterval } from "@/lib/reportInterval";
 import { loadSettings } from "@/lib/settings";
 import { socket, readCredentials, type StoredCredentials } from "@/lib/socket";
 import { noteSent } from "@/lib/lastFix";
+import { BootNative } from "@/modules/neopin-boot";
 
 export const LOCATION_TASK = "neopin-background-location";
 
@@ -150,6 +151,8 @@ export async function startBackgroundLocation(options: BackgroundOptions): Promi
       killServiceOnDestroy: false,
     },
   });
+  // The service runs again: the notice that it had stopped after a restart of the phone can go.
+  BootNative?.dismissPausedNotice();
   return true;
 }
 

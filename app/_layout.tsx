@@ -19,6 +19,13 @@ import "@/tasks/PushTask";
 
 const PRESET = REPORTING_PRESETS.live;
 
+// Starts (or restarts) the background location service if someone is logged in.
+function startBackground() {
+  readCredentials()
+    .then((creds) => (creds ? startBackgroundLocation(PRESET) : false))
+    .catch((error) => console.warn("Background location unavailable:", error?.message));
+}
+
 function ConnectionLifecycle() {
   const { emit, isConnected } = useWebSocketContext();
   const router = useRouter();
@@ -50,20 +57,25 @@ function ConnectionLifecycle() {
 
   useEffect(() => {
     if (!isConnected) return;
-    const stop = startPositionReporting({ emit }, PRESET);
-    const startBackground = () =>
-      startBackgroundLocation(PRESET).catch((error) => console.warn("Background location unavailable:", error?.message));
+    return startPositionReporting({ emit }, PRESET);
+  }, [isConnected, emit]);
+
+  // The background service does not wait for the server: without a connection it keeps the fixes
+  // on the phone until the next one. It only needs a login.
+  useEffect(() => {
     startBackground();
     // The permission dialogs send the app to the background and back. Once it is in front again
     // (and the permissions are granted) the background service can start.
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") startBackground();
     });
-    return () => {
-      stop();
-      subscription.remove();
-    };
-  }, [isConnected, emit]);
+    return () => subscription.remove();
+  }, []);
+  // A new connection may come from a new login, the service starts for it. Not on a lost one: a
+  // logout closes the socket before it forgets the login.
+  useEffect(() => {
+    if (isConnected) startBackground();
+  }, [isConnected]);
 
   return null;
 }
